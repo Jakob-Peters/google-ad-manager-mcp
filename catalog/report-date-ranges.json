@@ -1,0 +1,166 @@
+[
+ {
+  "name": "TODAY",
+  "description": "The date the report is run."
+ },
+ {
+  "name": "YESTERDAY",
+  "description": "The date a day before the date that the report is run."
+ },
+ {
+  "name": "THIS_WEEK",
+  "description": "The full week in which this report is run. Could include dates in the future."
+ },
+ {
+  "name": "THIS_WEEK_TO_DATE",
+  "description": "From the beginning of the calendar week in which the up to and including the day the report is run."
+ },
+ {
+  "name": "THIS_WEEK_TO_YESTERDAY",
+  "description": "From the beginning of the calendar week in which the report is run, up to and including the day before the report is run."
+ },
+ {
+  "name": "THIS_MONTH",
+  "description": "The full month in which this report is run. Could include dates in the future."
+ },
+ {
+  "name": "THIS_MONTH_TO_DATE",
+  "description": "From the beginning of the calendar month in which the report is run, to up to and including the day the report is run."
+ },
+ {
+  "name": "THIS_MONTH_TO_YESTERDAY",
+  "description": "From the beginning of the calendar month in which the report is run, up to and including the day before the report is run."
+ },
+ {
+  "name": "THIS_QUARTER",
+  "description": "The full quarter in which this report is run. Could include dates in the future."
+ },
+ {
+  "name": "THIS_QUARTER_TO_DATE",
+  "description": "From the beginning of the calendar quarter in which the report is run, up to and including the day the report is run."
+ },
+ {
+  "name": "THIS_QUARTER_TO_YESTERDAY",
+  "description": "From the beginning of the calendar quarter in which the report is run, up to and including the day before the report is run."
+ },
+ {
+  "name": "THIS_YEAR",
+  "description": "The full year in which this report is run. Could include dates in the future."
+ },
+ {
+  "name": "THIS_YEAR_TO_DATE",
+  "description": "From the beginning of the calendar year in which the report is run, to up to and including the day the report is run."
+ },
+ {
+  "name": "THIS_YEAR_TO_YESTERDAY",
+  "description": "From the beginning of the calendar year in which the report is run, to up to and including the day before the report is run."
+ },
+ {
+  "name": "LAST_WEEK",
+  "description": "The entire previous calendar week, Monday to Sunday (inclusive), preceding the calendar week the report is run."
+ },
+ {
+  "name": "LAST_WEEK_STARTING_SUNDAY",
+  "description": "The entire previous calendar week, Sunday to Saturday (inclusive), preceding the calendar week the report is run."
+ },
+ {
+  "name": "LAST_MONTH",
+  "description": "The entire previous calendar month preceding the calendar month the report is run."
+ },
+ {
+  "name": "LAST_QUARTER",
+  "description": "The entire previous calendar quarter preceding the calendar quarter the report is run."
+ },
+ {
+  "name": "LAST_YEAR",
+  "description": "The entire previous calendar year preceding the calendar year the report is run."
+ },
+ {
+  "name": "LAST_7_DAYS",
+  "description": "The 7 days preceding the day the report is run."
+ },
+ {
+  "name": "LAST_30_DAYS",
+  "description": "The 30 days preceding the day the report is run."
+ },
+ {
+  "name": "LAST_60_DAYS",
+  "description": "The 60 days preceding the day the report is run."
+ },
+ {
+  "name": "LAST_90_DAYS",
+  "description": "The 90 days preceding the day the report is run."
+ },
+ {
+  "name": "LAST_93_DAYS",
+  "description": "The 93 days preceding the day the report is run."
+ },
+ {
+  "name": "LAST_180_DAYS",
+  "description": "The 180 days preceding the day the report is run."
+ },
+ {
+  "name": "LAST_360_DAYS",
+  "description": "The 360 days preceding the day the report is run."
+ },
+ {
+  "name": "LAST_365_DAYS",
+  "description": "The 365 days preceding the day the report is run."
+ },
+ {
+  "name": "LAST_3_MONTHS",
+  "description": "The entire previous 3 calendar months preceding the calendar month the report is run."
+ },
+ {
+  "name": "LAST_6_MONTHS",
+  "description": "The entire previous 6 calendar months preceding the calendar month the report is run."
+ },
+ {
+  "name": "LAST_12_MONTHS",
+  "description": "The entire previous 12 calendar months preceding the calendar month the report is run."
+ },
+ {
+  "name": "ALL_AVAILABLE",
+  "description": "From 3 years before the report is run, to the day before the report is run, inclusive."
+ },
+ {
+  "name": "TOMORROW",
+  "description": "The date a day after the date that the report is run."
+ },
+ {
+  "name": "NEXT_90_DAYS",
+  "description": "The 90 days following the day the report is run."
+ },
+ {
+  "name": "NEXT_MONTH",
+  "description": "The entire calendar month following the calendar month the report is run."
+ },
+ {
+  "name": "NEXT_3_MONTHS",
+  "description": "The entire 3 calendar months following the calendar month the report is run."
+ },
+ {
+  "name": "NEXT_12_MONTHS",
+  "description": "The entire 12 calendar months following the calendar month the report is run."
+ },
+ {
+  "name": "NEXT_WEEK",
+  "description": "The entire calendar week, Monday to Sunday (inclusive), following the calendar week the report is run."
+ },
+ {
+  "name": "NEXT_QUARTER",
+  "description": "The entire calendar quarter following the calendar quarter the report is run."
+ },
+ {
+  "name": "TO_END_OF_NEXT_MONTH",
+  "description": "From the date a day after the date that the report is run, to the end of the calendar month following the calendar month the report is run."
+ },
+ {
+  "name": "PREVIOUS_PERIOD",
+  "description": "Only valid when used in the comparison_date_range field. The complete period preceding the date period provided in date_range. In the case where date_range is a FixedDateRange of N days, this will be a period of N days where the end date is the date preceding the start date of the date_range. In the case where date_range is a RelativeDateRange, this will be a period of the same timeframe preceding the date_range. In the case where the date_range does not capture the full period because a report is run in the middle of that period, this will still be the full preceding period. For example, if date_range is THIS_WEEK, but the report is run on a Wednesday, THIS_WEEK will be Monday - Wednesday, but PREVIOUS_PERIOD will be Monday - Sunday."
+ },
+ {
+  "name": "SAME_PERIOD_PREVIOUS_YEAR",
+  "description": "Only valid when used in the comparison_date_range field. The period starting 1 year prior to the date period provided in date_range. In the case where date_range is a FixedDateRange, this will be a date range starting 1 year prior to the date_range start date and ending 1 year prior to the date_range end date. In the case where date_range is a RelativeDateRange, this will be a period of the same timeframe exactly 1 year prior to the date_range. In the case where the date_range does not capture the full period because a report is run in the middle of that period, this will still be the full period 1 year prior. For example, if date range is THIS_WEEK, but the report is run on a Wednesday, THIS_WEEK will be Monday - Wednesday, but SAME_PERIOD_PREVIOUS_YEAR will be Monday - Sunday."
+ }
+]

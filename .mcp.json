@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "gam": {
+      "command": "npx",
+      "args": ["tsx", "src/server.ts"]
+    }
+  }
+}

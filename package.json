@@ -1,0 +1,49 @@
+{
+  "name": "google-ad-manager-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for the Google Ad Manager API (REST-first, SOAP for the gaps). Read-only reporting, forecasting and troubleshooting for Claude and other MCP clients.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "dist/server.js",
+  "bin": {
+    "google-ad-manager-mcp": "dist/server.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "start": "node dist/server.js",
+    "dev": "tsx src/server.ts",
+    "pin-discovery": "tsx scripts/pin-discovery.ts",
+    "extract-wsdl": "tsx scripts/extract-wsdl.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.24.3",
+    "google-auth-library": "^10.3.0",
+    "jose": "^6.2.10",
+    "xml2js": "^0.6.2",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/xml2js": "^0.4.14",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Jakob-Peters/google-ad-manager-mcp.git"
+  },
+  "keywords": [
+    "mcp",
+    "google-ad-manager",
+    "gam",
+    "ad-tech",
+    "claude"
+  ]
+}

@@ -1,0 +1,178 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { z } from "zod";
+import { assertAllowedNetwork, DATA_DIR, getNetworkCode } from "../config.js";
+import { restListAll, idFromResourceName } from "../gam/rest/client.js";
+import { and, cond, contains } from "../gam/rest/filter.js";
+import { page } from "../gam/shape.js";
+import { defineTool } from "./registry.js";
+
+/**
+ * G4 — geo criteria lookup. The local Nordic pack (2,212 DK/SE/NO locations
+ * from Google's official geo-targets CSV) is the fast path; anything it cannot
+ * answer falls back to the live REST geoTargets resource, so the tool is no
+ * longer limited to the Nordics. Every result says which source it came from.
+ */
+
+/** @gam-schema GeoTarget */
+interface RestGeoTarget {
+  name?: string;
+  displayName?: string;
+  type?: string;
+  regionCode?: string;
+  targetable?: boolean;
+  parentNames?: string[];
+}
+
+interface GeoTarget {
+  id: number;
+  name: string;
+  canonical: string;
+  type: string;
+  countryCode: string;
+}
+
+let geoCache: GeoTarget[] | undefined;
+
+function loadGeoTargets(): GeoTarget[] {
+  if (!geoCache) {
+    const raw = JSON.parse(readFileSync(join(DATA_DIR, "geo-nordic.json"), "utf-8")) as {
+      targets: GeoTarget[];
+    };
+    geoCache = raw.targets;
+  }
+  return geoCache;
+}
+
+export const geoLookupTool = defineTool({
+  name: "gam_geo_lookup",
+  description:
+    "MODE: read-only. UI: geo targeting picker. Look up Google Ad Manager geo criteria IDs for geo targeting (forecasts, line items): " +
+    "countries, regions, municipalities, cities, districts, postal codes. Denmark, Sweden and Norway answer " +
+    "instantly from a local pack; ANY other country falls back to the live API automatically (pass a " +
+    "country_code outside DK/SE/NO, or live=true, to force it). IMPORTANT: names are ENGLISH ('Copenhagen', " +
+    "not 'København'). " +
+    "OUTPUT: per search term, matches with {id, name, type, countryCode, targetable} and the source that " +
+    "answered it — pass ids into forecast geo targeting. " +
+    "WHEN TO USE: before any geo-targeted forecast; to resolve a location name to its GAM criteria id.",
+  inputSchema: {
+    search: z
+      .array(z.string().min(1))
+      .min(1)
+      .describe("One or more location names to search (English, case-insensitive, substring match)."),
+    type: z
+      .string()
+      .optional()
+      .describe(
+        "Restrict to one location type. Matching ignores case and spacing, so both vocabularies work: the " +
+          "offline pack uses 'City'/'Postal Code', the live API uses 'CITY'/'STATE'/'AIRPORT'.",
+      ),
+    country_code: z
+      .string()
+      .regex(/^[A-Z]{2}$/)
+      .optional()
+      .describe("Restrict to one country (CLDR region code, e.g. DK, SE, NO, DE). Outside DK/SE/NO this forces a live lookup."),
+    live: z.boolean().optional().describe("Force the live API lookup even when the offline Nordic pack has matches."),
+    limit: z.number().int().min(1).max(100).optional().describe("Max results per search term (default 10)."),
+    network_code: z.string().optional(),
+  },
+  handler: async (args) => {
+    const searches = args.search as string[];
+    const type = args.type as string | undefined;
+    const countryCode = args.country_code as string | undefined;
+    const limit = (args.limit as number | undefined) ?? 10;
+    // derived from the pack itself so swapping the pack cannot make a constant lie
+    const offlineCountries = new Set(loadGeoTargets().map((t) => t.countryCode));
+    const forceLive = Boolean(args.live) || (countryCode !== undefined && !offlineCountries.has(countryCode));
+    const targets = loadGeoTargets();
+
+    const offline = searches.map((term) => {
+      const needle = term.toLowerCase();
+      const matches = targets.filter(
+        (t) =>
+          t.name.toLowerCase().includes(needle) &&
+          (!type || t.type.toLowerCase() === type.toLowerCase()) &&
+          (!countryCode || t.countryCode === countryCode),
+      );
+      // exact name matches first, then shorter names (more specific search UX)
+      matches.sort((a, b) => {
+        const aExact = a.name.toLowerCase() === needle ? 0 : 1;
+        const bExact = b.name.toLowerCase() === needle ? 0 : 1;
+        return aExact - bExact || a.name.length - b.name.length;
+      });
+      return { search: term, ...page(matches, { limit, total: matches.length }), source: "offline_pack" as const };
+    });
+
+    // anything the Nordic pack cannot answer goes to the live API
+    const needsLive = offline.filter((r) => forceLive || r.items.length === 0).map((r) => r.search);
+    if (needsLive.length === 0) return { results: offline, note: GEO_NOTE };
+
+    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
+    assertAllowedNetwork(networkCode);
+    const liveResults = new Map<string, unknown>();
+    for (const term of needsLive) {
+      try {
+        const { items, totalSize } = await restListAll<RestGeoTarget>(`networks/${networkCode}/geoTargets`, networkCode, "geoTargets", {
+          filter:
+            and(
+              contains("displayName", term),
+              countryCode ? cond("regionCode", "=", countryCode) : undefined,
+            ) || undefined,
+          // over-fetch a little because the type filter runs client-side
+          maxItems: type ? Math.min(limit * 5, 200) : limit,
+        });
+        const wanted = normalizeType(type);
+        const matched = wanted ? items.filter((t) => normalizeType(t.type) === wanted) : items;
+        liveResults.set(term, {
+          search: term,
+          ...page(
+            matched.map((t) => ({
+              id: Number(idFromResourceName(t.name)),
+              name: t.displayName,
+              // live-verified: parentNames holds RESOURCE names, not labels — expose
+              // the ids rather than a canonical string full of resource paths
+              parentGeoIds: (t.parentNames ?? []).map((n) => idFromResourceName(n)).filter(Boolean),
+              type: t.type,
+              countryCode: t.regionCode,
+              targetable: t.targetable,
+            })),
+            // the upstream total counts unfiltered rows — suppress it when filtering
+            { limit, total: wanted ? undefined : totalSize },
+          ),
+          source: "live_api" as const,
+          ...(wanted ? { typeFilter: { applied: type, matchedClientSide: matched.length } } : {}),
+        });
+      } catch (error) {
+        liveResults.set(term, {
+          search: term,
+          items: [],
+          offset: 0,
+          truncated: false,
+          source: "live_api" as const,
+          note: `live geo lookup failed (${error instanceof Error ? error.message : "error"})`,
+        });
+      }
+    }
+
+    return {
+      results: offline.map((r) => (liveResults.has(r.search) ? liveResults.get(r.search) : r)),
+      note: GEO_NOTE,
+    };
+  },
+});
+
+/**
+ * The two sources use different type vocabularies — the offline pack is title
+ * case ("City", "Postal Code"), the live API is upper snake ("CITY", "STATE",
+ * "AIRPORT"), and some live types have no pack equivalent at all. Live-verified
+ * 2026-08-24: filtering the live API with a pack type ("Region") returned zero
+ * rows for Berlin, which exists as "STATE". So the live path never filters type
+ * server-side; it normalizes and filters client-side instead.
+ */
+function normalizeType(value: string | undefined): string | undefined {
+  return value?.toUpperCase().replace(/[\s_-]+/g, "");
+}
+
+const GEO_NOTE =
+  "Names are English (Google geo data). DK/SE/NO answer from the offline pack; other countries are looked up live. " +
+  "`targetable: false` means the location exists but cannot be targeted.";

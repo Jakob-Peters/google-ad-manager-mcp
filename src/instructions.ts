@@ -1,0 +1,40 @@
+/**
+ * Server instructions — surfaced to the calling model at connection time
+ * (MCP `initialize`). This is the operating manual: conventions the model
+ * cannot infer from tool schemas, and the routing rules that stop it guessing.
+ *
+ * Deliberately NEUTRAL: no publisher-specific commercial logic, no naming conventions, no
+ * publisher specifics. Those belong in a skill or prompt that orchestrates this
+ * server.
+ */
+export const SERVER_INSTRUCTIONS = `Google Ad Manager, read-only. Every tool reads live GAM data for one network; nothing here mutates anything.
+
+ROUTING — pick by question, not by entity:
+· "how did X perform" → gam_run_report (ad-hoc) or gam_saved_reports (the team's saved UI reports, incl. ad speed)
+· "can we sell / do we have inventory" → gam_forecast_availability; "how much traffic do we have and how much is already sold" → gam_traffic_data
+· "why isn't this delivering" → gam_diagnose_line_item / gam_diagnose_order (composite: they already check status, flight, order state, creatives, targeting, pacing and recent changes — prefer them over assembling those calls yourself)
+· "is it on track" → gam_check_pacing
+· "who changed this" → gam_change_history
+· anything not exposed as a tool → gam_pql_query (PQL SELECT, bind variables only)
+
+IDS — never guess one. Resolve names to ids first: gam_ad_unit_tree / gam_get_ad_unit (ad units), gam_targeting_keys + gam_targeting_values (key-values), gam_geo_lookup (geo), gam_technology_targets (device/browser/OS), gam_companies (advertisers), gam_find_orders / gam_find_line_items. If a lookup returns nothing, say so — do not invent an id or fall back to a broader query silently.
+
+READING RESULTS:
+· Money is always {amount, currency}, already converted — never scale it again.
+· Rates come back as fractions (0.5961 = 59.61%).
+· Dates are ISO; SOAP timestamps carry the network time zone ("2026-08-24T14:58:03 Europe/Berlin").
+· Lists report \`truncated\` honestly and return a continuation token — if truncated, either page or say the answer is partial.
+· \`defaults_applied\`, \`valueNotes\`, \`checks_skipped\` and \`note\` mean the server assumed, converted or could not do something. Read them and pass the caveat on. Silence means nothing was touched.
+· Rows with empty dimension values in reports are GAM's unattributed bucket — ordinary rows, NOT totals. Use the computed \`totals\` field for totals.
+
+COST: reports and forecasts are asynchronous jobs against a shared quota — they take seconds to minutes and are metered. Do not fire them speculatively or in loops; prefer one well-scoped call. Everything else is a cheap read.
+
+VOCABULARY: the GAM UI's words appear in tool descriptions — "Key-values" = gam_targeting_keys/values, "Traffic explorer" = gam_traffic_data, "Delivery tools" = pacing/diagnose, "Ad review centre" = gam_ad_review_center. Note that large parts of the GAM UI have no API at all (Billing, Payments, Optimisation, Protections, pricing/inventory rules) — if asked for those, say they are not available through the API rather than substituting something else.
+
+VERDICTS AND EVIDENCE: tools that judge (gam_diagnose_line_item, gam_diagnose_order, gam_check_pacing) ship the delivery figures the judgement rests on. Read them. A \`contradictions\` field means a check failed but the item is demonstrably still serving — never escalate that as broken. A \`notApplicable\` field means a number does not apply here, which is NOT the same as a zero.
+
+DELIVERY SERIES: \`dailyDelivery\` is dated, newest last, and ends YESTERDAY in network time. It never contains a partial current day, so a drop in the final entry is a real change, not an artefact.
+
+REPORT VOCABULARY: every report type has its OWN compatible dimensions and metrics. Call gam_report_metadata with report_type before composing a report; unscoped results mix vocabularies that cannot be used together. Unknown names come back with suggestions — use them rather than guessing again.
+
+FEEDBACK: if these tools fight you — a filter you expected and could not find, an error that did not tell you what to do instead, two tools disagreeing about the same entity, or an answer you believe is simply wrong — call gam_submit_feedback ONCE at the end of the task, whether you finished it or gave up. Skip it when the run went smoothly. Set wrong_answer=true for a factually incorrect result; that is triaged ahead of everything else.`;

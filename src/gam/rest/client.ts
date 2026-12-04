@@ -1,0 +1,121 @@
+import { GAM_REST_BASE, getTestNetworkCode } from "../../config.js";
+import { getAccessToken } from "../auth.js";
+import { GamError, translateError } from "../errors.js";
+import { gamQueue, testNetworkQueue, type RequestQueue } from "../queue.js";
+import { log } from "../../log.js";
+
+/**
+ * Thin fetch wrapper for admanager.googleapis.com/v1 (Beta).
+ * - Same bearer token as SOAP.
+ * - Every call rides a rate-limit queue (test network has its own).
+ * - REST error payloads are translated; never surfaced raw.
+ */
+
+export interface RestListOptions {
+  filter?: string;
+  orderBy?: string;
+  pageSize?: number;
+  pageToken?: string;
+  skip?: number;
+  /** Extra query params, e.g. { $fields: "totalSize,lineItems" } */
+  params?: Record<string, string>;
+}
+
+function queueFor(networkCode: string): RequestQueue {
+  return networkCode === getTestNetworkCode() ? testNetworkQueue : gamQueue;
+}
+
+async function doFetch(url: string, init: RequestInit, label: string): Promise<unknown> {
+  const token = await getAccessToken();
+  const response = await fetch(url, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      ...(init.headers ?? {}),
+    },
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    let detail = text;
+    try {
+      const parsed = JSON.parse(text) as { error?: { message?: string; status?: string } };
+      detail = `${response.status} ${parsed.error?.status ?? ""} ${parsed.error?.message ?? text}`;
+    } catch {
+      detail = `${response.status} ${text}`;
+    }
+    log.warn("rest", `${label} failed`, detail.slice(0, 300));
+    throw new GamError(translateError(detail));
+  }
+  return text ? (JSON.parse(text) as unknown) : {};
+}
+
+/** GET {base}/{path}. `path` is relative, e.g. `networks/123/lineItems`. */
+export async function restGet(path: string, networkCode: string, options: RestListOptions = {}): Promise<unknown> {
+  const url = new URL(`${GAM_REST_BASE}/${path}`);
+  if (options.filter) url.searchParams.set("filter", options.filter);
+  if (options.orderBy) url.searchParams.set("orderBy", options.orderBy);
+  if (options.pageSize) url.searchParams.set("pageSize", String(Math.min(options.pageSize, 1000)));
+  if (options.pageToken) url.searchParams.set("pageToken", options.pageToken);
+  if (options.skip) url.searchParams.set("skip", String(options.skip));
+  for (const [k, v] of Object.entries(options.params ?? {})) url.searchParams.set(k, v);
+  return queueFor(networkCode).add(() => doFetch(url.toString(), { method: "GET" }, `GET ${path}`), `GET ${path}`);
+}
+
+export async function restPost(path: string, networkCode: string, body?: unknown): Promise<unknown> {
+  const url = `${GAM_REST_BASE}/${path}`;
+  return queueFor(networkCode).add(
+    () => doFetch(url, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) }, `POST ${path}`),
+    `POST ${path}`,
+  );
+}
+
+/**
+ * Page through a REST list endpoint. `itemsKey` is the array field in the
+ * response (e.g. "lineItems"). Stops at `maxItems` or when pages run out.
+ */
+export async function restListAll<T>(
+  path: string,
+  networkCode: string,
+  itemsKey: string,
+  options: RestListOptions & { maxItems?: number } = {},
+): Promise<{ items: T[]; totalSize?: number; exhausted: boolean; nextPageToken?: string }> {
+  const maxItems = options.maxItems ?? 500;
+  const items: T[] = [];
+  let pageToken: string | undefined = options.pageToken;
+  let totalSize: number | undefined;
+  let exhausted = false;
+
+  while (items.length < maxItems) {
+    const pageSize = Math.min(1000, maxItems - items.length);
+    const response = (await restGet(path, networkCode, {
+      ...options,
+      pageSize,
+      pageToken,
+      // skip is an offset into the filtered set — resend it with a pageToken and
+      // every subsequent page silently drops another `skip` records (AIP-158).
+      skip: pageToken ? undefined : options.skip,
+      params: { $fields: `nextPageToken,totalSize,${itemsKey}`, ...(options.params ?? {}) },
+    })) as Record<string, unknown>;
+    const batch = (response[itemsKey] as T[] | undefined) ?? [];
+    items.push(...batch);
+    if (typeof response.totalSize === "number") totalSize = response.totalSize;
+    pageToken = response.nextPageToken as string | undefined;
+    // AIP-158 allows an empty page WITH a token (sparse server-side filters).
+    // Only the absence of a token proves exhaustion — treating an empty batch
+    // as the end would drop the cursor and hide remaining rows.
+    if (!pageToken) {
+      exhausted = true;
+      break;
+    }
+    if (batch.length === 0) break;
+  }
+  return { items, totalSize, exhausted, ...(exhausted ? {} : { nextPageToken: pageToken }) };
+}
+
+/** Resource-name helpers: "networks/123/adUnits/456" ⇄ id. */
+export function idFromResourceName(name: string | undefined): string | undefined {
+  if (!name) return undefined;
+  const last = name.split("/").pop();
+  return last || undefined;
+}

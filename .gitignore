@@ -1,0 +1,20 @@
+# secrets — never commit
+.env
+.env.*
+!.env.example
+*.pem
+service-account*.json
+
+# build & deps
+node_modules/
+dist/
+*.tsbuildinfo
+
+# local scratch
+*.log
+.DS_Store
+
+.claude/
+
+# Vercel
+.vercel
