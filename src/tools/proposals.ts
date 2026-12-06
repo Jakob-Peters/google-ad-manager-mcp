@@ -1,240 +1,235 @@
 import { z } from "zod";
 import { assertAllowedNetwork, getNetworkCode } from "../config.js";
-import { soapCall, child, children, num, text, first, soapDateTimeNode } from "../gam/soap/client.js";
-import { statementXml, MAX_PAGE_SIZE, type BindValue } from "../gam/soap/statement.js";
-import { moneyFromMicros, page, type Money } from "../gam/shape.js";
+import { idFromResourceName, restGet, restListAll } from "../gam/rest/client.js";
+import { and, cond, contains } from "../gam/rest/filter.js";
+import { moneyFromRest, toNum, type Money } from "../gam/shape.js";
 import { defineTool } from "./registry.js";
+import { defineRestListTool } from "./rest-list.js";
 
 /**
- * H1 gam_find_proposals · H2 gam_get_proposal — SOAP ProposalService +
- * ProposalLineItemService (proposals are absent from the REST API).
+ * H1 gam_find_proposals · H2 gam_get_proposal — REST since rev 20261203 (were
+ * SOAP ProposalService + ProposalLineItemService).
+ *
+ * REST has no proposal workflow `status` (SOAP's DRAFT/PENDING_APPROVAL/…); it
+ * exposes sold/archived and the Marketplace negotiation status instead, so the
+ * search filters on those.
  */
 
-const PROPOSAL_STATUS = ["DRAFT", "PENDING_APPROVAL", "APPROVED", "REJECTED"] as const;
+const NEGOTIATION_STATUS = [
+  "SELLER_INITIATED",
+  "BUYER_INITIATED",
+  "AWAITING_SELLER_REVIEW",
+  "AWAITING_BUYER_REVIEW",
+  "SELLER_ACCEPTANCE_REQUESTED",
+  "BUYER_ACCEPTANCE_REQUESTED",
+  "FINALIZED",
+  "CANCELLED",
+] as const;
 
-interface ProposalRow {
-  id?: number;
+interface RawProposal {
   name?: string;
-  isProgrammatic?: boolean | undefined;
-  status?: string;
-  negotiationStatus?: string;
-  isSold?: boolean;
-  isArchived?: boolean;
-  orderId?: number;
-  advertiserId?: number;
-  agencyIds?: number[];
+  displayName?: string;
+  sold?: boolean;
+  archived?: boolean;
+  order?: string;
+  advertiser?: string;
+  agencies?: Array<{ company?: string; type?: string }>;
   startTime?: string;
   endTime?: string;
   currencyCode?: string;
-  primaryTraffickerId?: number;
-  primarySalespersonId?: number;
-  salesPlannerIds?: number[];
-  lastModified?: string;
+  trafficker?: string;
+  primarySalesperson?: string;
+  salesPlannerUsers?: string[];
+  updateTime?: string;
+  supplyPath?: string;
+  notes?: string;
+  marketplaceInfo?: { negotiationStatus?: string; programmaticBuyer?: string; draftProposal?: boolean; newVersionFromBuyer?: boolean };
 }
 
-function soapBool(record: Record<string, unknown>, name: string): boolean | undefined {
-  const raw = text(record, name);
-  return raw === undefined ? undefined : raw === "true";
-}
-
-function shapeProposal(record: Record<string, unknown>): ProposalRow {
-  const advertiser = first<Record<string, unknown>>(record.advertiser);
-  const marketplace = first<Record<string, unknown>>(record.marketplaceInfo);
-  const salesperson = first<Record<string, unknown>>(record.primarySalesperson);
-  const orderId = num(record, "dfpOrderId");
+function shapeProposal(raw: RawProposal) {
+  const m = raw.marketplaceInfo;
   return {
-    id: num(record, "id"),
-    name: text(record, "name"),
-    isProgrammatic: soapBool(record, "isProgrammatic"),
-    status: text(record, "status"),
-    negotiationStatus: marketplace ? text(marketplace, "negotiationStatus") : undefined,
-    isSold: soapBool(record, "isSold"),
-    isArchived: soapBool(record, "isArchived"),
-    ...(orderId !== undefined && orderId > 0 ? { orderId } : {}),
-    advertiserId: advertiser ? num(advertiser, "companyId") : undefined,
-    agencyIds: children(record, "agencies")
-      .map((a) => num(a, "companyId"))
-      .filter((id): id is number => id !== undefined),
-    startTime: soapDateTimeNode(first(record.startDateTime)),
-    endTime: soapDateTimeNode(first(record.endDateTime)),
-    currencyCode: text(record, "currencyCode"),
-    primaryTraffickerId: num(record, "primaryTraffickerId"),
-    primarySalespersonId: salesperson ? num(salesperson, "userId") : undefined,
-    salesPlannerIds: children<unknown>(record, "salesPlannerIds")
-      .map((n) => Number(typeof n === "string" ? n : ((n as Record<string, unknown>)?.["_"] ?? NaN)))
-      .filter(Number.isFinite),
-    lastModified: soapDateTimeNode(first(record.lastModifiedDateTime)),
+    id: idFromResourceName(raw.name),
+    name: raw.displayName,
+    // Marketplace info only exists on programmatic proposals
+    isProgrammatic: Boolean(m),
+    negotiationStatus: m?.negotiationStatus,
+    ...(m?.draftProposal ? { hasUnsentDraft: true } : {}),
+    ...(m?.newVersionFromBuyer ? { newVersionFromBuyer: true } : {}),
+    programmaticBuyerId: idFromResourceName(m?.programmaticBuyer),
+    supplyPath: raw.supplyPath,
+    isSold: raw.sold === true,
+    isArchived: raw.archived === true,
+    orderId: idFromResourceName(raw.order),
+    advertiserId: idFromResourceName(raw.advertiser),
+    agencies: (raw.agencies ?? []).map((a) => ({ companyId: idFromResourceName(a.company), type: a.type })),
+    startTime: raw.startTime,
+    endTime: raw.endTime,
+    currencyCode: raw.currencyCode,
+    traffickerId: idFromResourceName(raw.trafficker),
+    primarySalespersonId: idFromResourceName(raw.primarySalesperson),
+    salesPlannerIds: (raw.salesPlannerUsers ?? []).map(idFromResourceName),
+    lastModified: raw.updateTime,
   };
 }
 
-async function fetchProposals(
-  networkCode: string,
-  spec: { where?: string; values?: Record<string, BindValue>; limit: number; offset?: number },
-): Promise<{ rows: ProposalRow[]; total?: number }> {
-  const result = await soapCall({
-    service: "ProposalService",
-    method: "getProposalsByStatement",
-    bodyXml: `<filterStatement>${statementXml({
-      where: spec.where,
-      orderBy: "id DESC",
-      limit: spec.limit,
-      offset: spec.offset,
-      values: spec.values,
-    })}</filterStatement>`,
-    networkCode,
-  });
-  const rval = child(result.response, "rval");
-  return {
-    rows: children(rval, "results").map((r) => shapeProposal(r)),
-    total: num(rval, "totalResultSetSize"),
-  };
-}
-
-export const findProposalsTool = defineTool({
+export const findProposalsTool = defineRestListTool<RawProposal, ReturnType<typeof shapeProposal>>({
   name: "gam_find_proposals",
   description:
     "MODE: read-only. UI: **Sales → Proposals**. Search proposals (sales agreements, incl. programmatic/Marketplace deals): id, name, " +
-    "programmatic flag, status (DRAFT/PENDING_APPROVAL/APPROVED/REJECTED), Marketplace negotiation status, " +
-    "sold flag, linked GAM order id, advertiser/agency company ids, flight, currency. " +
-    "OUTPUT: proposal rows. WHEN TO USE: 'open proposals with buyer X', deal-pipeline questions, finding the " +
-    "proposal behind an order. Full detail + proposal line items: gam_get_proposal.",
+    "programmatic flag, Marketplace negotiation status (SELLER_INITIATED/AWAITING_BUYER_REVIEW/FINALIZED/…), open-for-edit flag " +
+    "(hasUnsentDraft: seller has the proposal open for local edits; buyer updates are held), new-buyer-version flag, programmatic buyer id, supply path, sold/archived flags, linked GAM order id, advertiser + " +
+    "agency company ids, flight, currency, trafficker/salesperson user ids; most recently changed first. " +
+    "OUTPUT: proposal rows. WHEN TO USE: 'open proposals with buyer X', 'which deals are waiting on us', deal-pipeline questions, " +
+    "finding the proposal behind an order. Full detail + proposal line items: gam_get_proposal.",
+  resource: "proposals",
   inputSchema: {
     search: z.string().optional().describe("Substring match on proposal name."),
-    status: z.enum(PROPOSAL_STATUS).optional(),
-    programmatic_only: z.boolean().optional().describe("Only programmatic (Marketplace) proposals."),
+    negotiation_status: z.enum(NEGOTIATION_STATUS).optional().describe("Marketplace negotiation status (programmatic proposals only). Waiting on the seller: BUYER_INITIATED, AWAITING_SELLER_REVIEW, SELLER_ACCEPTANCE_REQUESTED. Waiting on the buyer: AWAITING_BUYER_REVIEW, BUYER_ACCEPTANCE_REQUESTED. SELLER_INITIATED = not yet sent to Marketplace. FINALIZED = accepted by both. CANCELLED."),
+    sold: z.boolean().optional().describe("true = only sold proposals (the proposal's order is APPROVED or PAUSED); false = only unsold."),
+    advertiser_id: z.string().regex(/^\d+$/).optional().describe("Only this advertiser's (gam_companies or gam_find_advertiser)."),
     include_archived: z.boolean().optional().describe("Default false."),
-    limit: z.number().int().min(1).max(MAX_PAGE_SIZE).optional().describe("Default 50."),
-    offset: z.number().int().min(0).optional(),
-    network_code: z.string().optional(),
   },
-  handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
-    const limit = (args.limit as number | undefined) ?? 50;
-    const offset = (args.offset as number | undefined) ?? 0;
-
-    const conditions: string[] = [];
-    const values: Record<string, BindValue> = {};
-    if (args.search) {
-      conditions.push("name LIKE :search");
-      values.search = `%${args.search as string}%`;
-    }
-    if (args.status) {
-      conditions.push("status = :status");
-      values.status = args.status as string;
-    }
-    if (args.programmatic_only) {
-      conditions.push("isProgrammatic = :isProgrammatic");
-      values.isProgrammatic = true;
-    }
-    if (!args.include_archived) {
-      conditions.push("isArchived = :isArchived");
-      values.isArchived = false;
-    }
-
-    const { rows, total } = await fetchProposals(networkCode, {
-      where: conditions.join(" AND ") || undefined,
-      values,
-      limit: Math.min(limit + 1, MAX_PAGE_SIZE),
-      offset,
-    });
-    return { networkCode, ...page(rows, { limit, offset, total }) };
-  },
+  filter: ({ args, networkCode }) =>
+    and(
+      args.search ? contains("displayName", args.search as string) : undefined,
+      args.negotiation_status ? cond("marketplaceInfo.negotiationStatus", "=", args.negotiation_status as string) : undefined,
+      args.sold !== undefined ? cond("sold", "=", args.sold as boolean) : undefined,
+      args.advertiser_id ? cond("advertiser", "=", `networks/${networkCode}/companies/${args.advertiser_id as string}`) : undefined,
+      args.include_archived ? undefined : cond("archived", "=", false),
+    ),
+  orderBy: () => "updateTime desc",
+  extra: (_rows, { args }) => (args.include_archived ? {} : { defaults_applied: ["include_archived not set → unarchived proposals only"] }),
+  row: (raw) => shapeProposal(raw),
 });
 
-interface ProposalLineItemRow {
-  id?: number;
+interface RawPli {
+  name?: string;
+  displayName?: string;
+  computedStatus?: string;
+  lineItemType?: string;
+  costType?: string;
+  netRate?: unknown;
+  goal?: { units?: string; unitType?: string; goalType?: string };
+  startTime?: string;
+  endTime?: string;
+  lineItem?: string;
+  sold?: boolean;
+  archived?: boolean;
+  reservationStatus?: string;
+  estimatedMinimumImpressions?: string;
+  pauseRole?: string;
+  pauseReason?: string;
+  buyerPermissionType?: string;
+  stats?: { lastSevenDayImpressions?: string[] };
+}
+
+/**
+ * proposalLineItems.list 400s with Google's DEFAULT field mask ("invalid field
+ * path: growbird_display_status", live 2026-12-06) — also with $fields=proposalLineItems.
+ * Naming the fields explicitly works, so we always do.
+ */
+const PLI_FIELDS = [
+  "name",
+  "displayName",
+  "computedStatus",
+  "lineItemType",
+  "costType",
+  "netRate",
+  "goal",
+  "startTime",
+  "endTime",
+  "lineItem",
+  "sold",
+  "archived",
+  "reservationStatus",
+  "estimatedMinimumImpressions",
+  "pauseRole",
+  "pauseReason",
+  "buyerPermissionType",
+  "stats",
+];
+
+interface PliRow {
+  id?: string;
   name?: string;
   computedStatus?: string;
   lineItemType?: string;
-  rateType?: string;
+  costType?: string;
   netRate?: Money;
-  netCost?: Money;
   goal?: { units?: number; unitType?: string; goalType?: string };
   startTime?: string;
   endTime?: string;
-  lineItemId?: number;
-  isSold?: boolean;
-  isArchived?: boolean;
+  lineItemId?: string;
+  isSold: boolean;
+  isArchived: boolean;
   reservationStatus?: string;
   estimatedMinimumImpressions?: number;
+  pausedBy?: string;
+  pauseReason?: string;
+  buyerPermissionType?: string;
+  impressionsLast7Days?: number[];
 }
 
-function soapMoney(node: unknown): Money | undefined {
-  const money = first<Record<string, unknown>>(node);
-  if (!money) return undefined;
-  return moneyFromMicros(text(money, "currencyCode"), text(money, "microAmount"));
+function shapePli(r: RawPli): PliRow {
+  const last7 = (r.stats?.lastSevenDayImpressions ?? []).map((v) => toNum(v) ?? 0);
+  return {
+    id: idFromResourceName(r.name),
+    name: r.displayName,
+    computedStatus: r.computedStatus,
+    lineItemType: r.lineItemType,
+    costType: r.costType,
+    netRate: moneyFromRest(r.netRate),
+    goal: r.goal ? { units: toNum(r.goal.units), unitType: r.goal.unitType, goalType: r.goal.goalType } : undefined,
+    startTime: r.startTime,
+    endTime: r.endTime,
+    lineItemId: idFromResourceName(r.lineItem),
+    isSold: r.sold === true,
+    isArchived: r.archived === true,
+    reservationStatus: r.reservationStatus,
+    estimatedMinimumImpressions: toNum(r.estimatedMinimumImpressions),
+    ...(r.pauseRole ? { pausedBy: r.pauseRole, pauseReason: r.pauseReason } : {}),
+    buyerPermissionType: r.buyerPermissionType,
+    ...(last7.length ? { impressionsLast7Days: last7 } : {}),
+  };
 }
+
+const MAX_PLIS = 500;
 
 export const getProposalTool = defineTool({
   name: "gam_get_proposal",
   description:
-    "MODE: read-only. UI: **Sales → Proposals / Proposal line items**. ONE proposal in full: header (status, negotiation status, advertiser/agencies, salespeople/" +
-    "trafficker ids, flight, currency, sold/archived) PLUS its PROPOSAL LINE ITEMS — per line: computed status, " +
-    "type, rate type, NET RATE + NET COST (converted to currency), goal, flight, linked GAM line item id, " +
-    "reservation status. OUTPUT: proposal + proposalLineItems. " +
-    "WHEN TO USE: deal detail, 'what's in proposal X and what does it cost', mapping proposal lines to delivering " +
-    "line items (lineItemId → gam_get_line_item / gam_check_pacing).",
+    "MODE: read-only. UI: **Sales → Proposals / Proposal line items**. ONE proposal in full: header (negotiation status, buyer, " +
+    "advertiser/agencies, trafficker/salesperson ids, flight, currency, sold/archived, notes) PLUS its PROPOSAL LINE ITEMS — per " +
+    "line: computed status, type, cost type, NET RATE (converted to currency), goal, flight, linked GAM line item id, reservation " +
+    "status, who paused it and why, and impressions for each of the last 7 days (impressionsLast7Days, oldest first, last entry = yesterday). OUTPUT: proposal + proposalLineItems. " +
+    "WHEN TO USE: deal detail, 'what's in proposal X and what does it cost', 'is this deal delivering', mapping proposal lines to " +
+    "delivering line items (lineItemId → gam_get_line_item / gam_check_pacing).",
   inputSchema: {
     proposal_id: z.string().regex(/^\d+$/).describe("The proposal id (gam_find_proposals)."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
     assertAllowedNetwork(networkCode);
-    const proposalId = Number(args.proposal_id as string);
+    const proposalName = `networks/${networkCode}/proposals/${args.proposal_id as string}`;
 
-    const { rows } = await fetchProposals(networkCode, {
-      where: "id = :id",
-      values: { id: proposalId },
-      limit: 1,
-    });
-    const proposal = rows[0];
-    if (!proposal) throw new Error(`Proposal ${args.proposal_id} not found`);
+    const [raw, lines] = await Promise.all([
+      restGet(proposalName, networkCode) as Promise<RawProposal>,
+      restListAll<RawPli>(`networks/${networkCode}/proposalLineItems`, networkCode, "proposalLineItems", {
+        filter: cond("proposal", "=", proposalName),
+        maxItems: MAX_PLIS,
+        params: { $fields: `nextPageToken,totalSize,${PLI_FIELDS.map((f) => `proposalLineItems.${f}`).join(",")}` },
+      }),
+    ]);
 
-    const result = await soapCall({
-      service: "ProposalLineItemService",
-      method: "getProposalLineItemsByStatement",
-      bodyXml: `<filterStatement>${statementXml({
-        where: "proposalId = :proposalId",
-        limit: MAX_PAGE_SIZE,
-        values: { proposalId },
-      })}</filterStatement>`,
-      networkCode,
-    });
-    const rval = child(result.response, "rval");
-    const total = num(rval, "totalResultSetSize");
-    const lines: ProposalLineItemRow[] = children(rval, "results").map((r) => {
-      const record = r as Record<string, unknown>;
-      const goal = first<Record<string, unknown>>(record.goal);
-      const lineItemId = num(record, "dfpLineItemId");
-      return {
-        id: num(record, "id"),
-        name: text(record, "name"),
-        computedStatus: text(record, "computedStatus"),
-        lineItemType: text(record, "lineItemType"),
-        rateType: text(record, "rateType"),
-        netRate: soapMoney(record.netRate),
-        netCost: soapMoney(record.netCost),
-        goal: goal
-          ? { units: num(goal, "units"), unitType: text(goal, "unitType"), goalType: text(goal, "goalType") }
-          : undefined,
-        startTime: soapDateTimeNode(first(record.startDateTime)),
-        endTime: soapDateTimeNode(first(record.endDateTime)),
-        ...(lineItemId !== undefined && lineItemId > 0 ? { lineItemId } : {}),
-        isSold: soapBool(record, "isSold"),
-        isArchived: soapBool(record, "isArchived"),
-        reservationStatus: text(record, "reservationStatus"),
-        estimatedMinimumImpressions: num(record, "estimatedMinimumImpressions"),
-      };
-    });
-
+    const rows = lines.items.map(shapePli);
     return {
       networkCode,
-      proposal,
-      proposalLineItemCount: lines.length,
-      ...(total !== undefined && total > lines.length ? { note: `proposal has ${total} lines — first ${lines.length} shown` } : {}),
-      proposalLineItems: lines,
+      proposal: { ...shapeProposal(raw), ...(raw.notes ? { notes: raw.notes } : {}) },
+      proposalLineItemCount: lines.totalSize ?? rows.length,
+      ...(lines.exhausted ? {} : { note: `proposal has more than ${MAX_PLIS} lines — first ${rows.length} shown` }),
+      proposalLineItems: rows,
     };
   },
 });

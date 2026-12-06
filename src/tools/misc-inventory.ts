@@ -90,7 +90,7 @@ export const adsTxtDiagnosticsTool = defineTool({
       .describe("Only rows whose OVERALL authorization status equals this (see `summary` for the values present)."),
     search: z.string().optional().describe("Substring match on the domain."),
     limit: z.number().int().min(1).max(1000).optional().describe("Row cap (default 100). `summary` always covers every row."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -209,10 +209,10 @@ export const creativeTemplatesTool = defineTool({
   inputSchema: {
     template_id: z.string().regex(/^\d+$/).optional().describe("ONE template with full variables + snippet."),
     search: z.string().optional().describe("Substring match on template name."),
-    type: z.enum(["STANDARD", "CUSTOM"]).optional(),
+    type: z.enum(["STANDARD", "CUSTOM"]).optional().describe("STANDARD = templates included in Ad Manager by default; CUSTOM = templates created by a user in the network. Default: both."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
-    page_token: z.string().optional(),
-    network_code: z.string().optional(),
+    page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();

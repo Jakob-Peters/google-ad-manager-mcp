@@ -8,6 +8,8 @@ export interface GamErrorShape {
   message: string;
   hint?: string;
   requestId?: string;
+  /** REST only: the field paths GAM rejected, with its reason codes. */
+  violations?: Array<{ field?: string; reason?: string; description?: string }>;
 }
 
 export class GamError extends Error {
@@ -21,7 +23,7 @@ export class GamError extends Error {
 
 const HINTS: Array<{ pattern: RegExp; type: string; hint: string }> = [
   {
-    pattern: /EXCEEDED_QUOTA|RESOURCE_EXHAUSTED|\b429\b/i,
+    pattern: /EXCEEDED_QUOTA|RESOURCE_EXHAUSTED|^\s*429\b/i,
     type: "QUOTA",
     hint: "GAM quota hit (shared per network / per user). Wait ~5s and retry; reduce request rate.",
   },
@@ -46,17 +48,17 @@ const HINTS: Array<{ pattern: RegExp; type: string; hint: string }> = [
     hint: "Dimension/metric combination not allowed. Retry with expandedCompatibility, or split into single-dimension reports and join on stable values.",
   },
   {
-    pattern: /NOT_FOUND|does not exist|\b404\b/i,
+    pattern: /NOT_FOUND|does not exist|^\s*404\b/i,
     type: "NOT_FOUND",
     hint: "Entity not found on this network. Verify the id and the network code.",
   },
   {
-    pattern: /INVALID_ARGUMENT|\b400\b|PublisherQueryLanguageSyntaxError/i,
+    pattern: /INVALID_ARGUMENT|^\s*400\b|PublisherQueryLanguageSyntaxError/i,
     type: "INVALID_ARGUMENT",
     hint: "The request was rejected as invalid. Check filter syntax, enum names (case-sensitive), and id formats.",
   },
   {
-    pattern: /UNAUTHENTICATED|\b401\b|invalid_grant/i,
+    pattern: /UNAUTHENTICATED|^\s*401\b|invalid_grant/i,
     type: "AUTH",
     hint: "Authentication failed. Check GOOGLE_SERVICE_ACCOUNT_EMAIL / GOOGLE_PRIVATE_KEY in .env (private key needs \\n escapes intact).",
   },

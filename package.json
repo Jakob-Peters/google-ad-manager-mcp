@@ -1,6 +1,6 @@
 {
   "name": "google-ad-manager-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MCP server for the Google Ad Manager API (REST-first, SOAP for the gaps). Read-only reporting, forecasting and troubleshooting for Claude and other MCP clients.",
   "type": "module",
   "engines": {
@@ -13,12 +13,14 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --exclude \"tests/integration/**\"",
     "test:watch": "vitest",
     "start": "node dist/server.js",
     "dev": "tsx src/server.ts",
     "pin-discovery": "tsx scripts/pin-discovery.ts",
-    "extract-wsdl": "tsx scripts/extract-wsdl.ts"
+    "extract-wsdl": "tsx scripts/extract-wsdl.ts",
+    "sweep": "tsx scripts/live-sweep.ts",
+    "test:integration": "vitest run tests/integration"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.24.3",

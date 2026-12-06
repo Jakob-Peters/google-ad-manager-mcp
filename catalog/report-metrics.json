@@ -160,6 +160,10 @@
   "description": "The average effective cost-per-thousand-impressions earned from the ads delivered by AdSense through line item dynamic allocation. Corresponds to \"AdSense average eCPM\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `MONEY`"
  },
  {
+  "name": "ADSENSE_BEGIN_TO_RENDER_IMPRESSIONS",
+  "description": "Total impressions counted when creative begins to render for AdSense. Corresponds to \"AdSense begin to render impressions\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
+ },
+ {
   "name": "ADSENSE_CLICKS",
   "description": "Number of clicks delivered by AdSense demand channel. Corresponds to \"AdSense clicks\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
  },
@@ -194,6 +198,10 @@
  {
   "name": "ADSENSE_REVENUE",
   "description": "Revenue generated from AdSense through line item dynamic allocation, calculated in the network's currency and time zone. Corresponds to \"AdSense revenue\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `MONEY`"
+ },
+ {
+  "name": "ADVERTISER_COST_PER_ATTRIBUTED_ITEM_PURCHASED",
+  "description": "The cost per item purchased. Corresponds to \"Advertiser cost per attributed item purchased\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `MONEY`"
  },
  {
   "name": "AD_EXCHANGE_ACTIVE_VIEW_AVERAGE_VIEWABLE_TIME",
@@ -242,6 +250,10 @@
  {
   "name": "AD_EXCHANGE_AVERAGE_ECPM",
   "description": "The average effective cost-per-thousand-impressions earned from the ads delivered by Ad Exchange through line item dynamic allocation. Corresponds to \"Ad Exchange average eCPM\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `MONEY`"
+ },
+ {
+  "name": "AD_EXCHANGE_BEGIN_TO_RENDER_IMPRESSIONS",
+  "description": "The impressions counted when creative begins to render for Ad Exchange. Corresponds to \"Ad Exchange begin to render impressions\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
  },
  {
   "name": "AD_EXCHANGE_CLICKS",
@@ -322,6 +334,10 @@
  {
   "name": "AD_EXCHANGE_PLUS_YIELD_GROUP_REVENUE",
   "description": "Revenue generated from the Ad Exchange and Yield Group, calculated in your network's currency and time zone. Corresponds to \"Ad Exchange plus yield group revenue\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `MONEY`"
+ },
+ {
+  "name": "AD_EXCHANGE_RENDER_RATE",
+  "description": "The ratio of impressions to responses served in Ad Exchange. Corresponds to \"Ad Exchange render rate\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `PERCENT`"
  },
  {
   "name": "AD_EXCHANGE_RESPONSES_SERVED",
@@ -509,7 +525,7 @@
  },
  {
   "name": "AD_SERVER_TRACKED_ADS",
-  "description": "The number of tracked ads delivered by the ad server. Corresponds to \"Ad server tracked ads\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
+  "description": "Deprecated: Use `AD_SERVER_IMPRESSIONS` instead. The number of tracked ads delivered by the ad server. This value will be removed on or after January 1, 2027. Corresponds to \"Ad server tracked ads\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
  },
  {
   "name": "AD_SERVER_UNFILTERED_BEGIN_TO_RENDER_IMPRESSIONS",
@@ -525,11 +541,11 @@
  },
  {
   "name": "AD_SERVER_UNFILTERED_IMPRESSIONS",
-  "description": "Deprecated. This metric has been renamed to `AD_SERVER_UNFILTERED_DOWNLOADED_IMPRESSIONS`. The server will normalize any requests using this value to `AD_SERVER_UNFILTERED_DOWNLOADED_IMPRESSIONS`. This value will be removed on or after October 1, 2025."
+  "description": "Deprecated: This metric has been renamed to `AD_SERVER_UNFILTERED_DOWNLOADED_IMPRESSIONS`. The server will normalize any requests using this value to `AD_SERVER_UNFILTERED_DOWNLOADED_IMPRESSIONS`. This value will be removed on or after October 1, 2025."
  },
  {
   "name": "AD_SERVER_UNFILTERED_TRACKED_ADS",
-  "description": "The number of tracked ads delivered by the ad server before invalid traffic filtrations. Corresponds to \"Ad server unfiltered tracked ads\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
+  "description": "Deprecated: Use `AD_SERVER_UNFILTERED_DOWNLOADED_IMPRESSIONS` instead. The number of tracked ads delivered by the ad server before invalid traffic filtrations. This value will be removed on or after January 1, 2027. Corresponds to \"Ad server unfiltered tracked ads\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
  },
  {
   "name": "AD_UNIT_EXPOSURE_SECONDS",
@@ -756,6 +772,14 @@
   "description": "Number of times the Yield Partner passed-back on a Mediation chain ad in the Ads traffic navigator report. Corresponds to \"Yield group mediation passbacks\" in the Ad Manager UI. Compatible with the following report types: `ADS_TRAFFIC_NAVIGATOR` Data format: `INTEGER`"
  },
  {
+  "name": "ATTRIBUTED_ITEMS_PURCHASED",
+  "description": "The number of purchased items that were attributed to a view or click as defined by the sponsored product ad's line item settings. Corresponds to \"Attributed items purchased\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
+ },
+ {
+  "name": "ATTRIBUTED_ITEMS_PURCHASED_ROAS",
+  "description": "The percent of revenue the retailer made on attributed items purchased compared to the advertiser's ad spend for those items. Return on Ad Spend Corresponds to \"Attributed items purchased ROAS\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `PERCENT`"
+ },
+ {
   "name": "AUDIENCE_SEGMENT_COST",
   "description": "Cost of the audience segment. Corresponds to \"Audience segment cost\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `MONEY`"
  },
@@ -790,6 +814,10 @@
  {
   "name": "AVERAGE_SESSION_SECONDS",
   "description": "Average length of a session in Google Analytics. Corresponds to \"Average session duration (seconds)\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `DOUBLE`"
+ },
+ {
+  "name": "BEGIN_TO_RENDER_IMPRESSIONS",
+  "description": "Total impressions counted when creative begins to render. Corresponds to \"Total begin to render impressions\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
  },
  {
   "name": "BIDS",
@@ -944,8 +972,16 @@
   "description": "Percentage of European regulations messages where users made a consent choice after selecting \"Manage options\". Corresponds to \"European regulations custom consent rate\" in the Ad Manager UI. Compatible with the following report types: `PRIVACY_AND_MESSAGING` Data format: `PERCENT`"
  },
  {
+  "name": "EUROPEAN_REGULATIONS_FALLBACK_MESSAGES_SHOWN",
+  "description": "Number of times a European regulations fallback message was shown to users. Corresponds to \"European regulations fallback messages shown\" in the Ad Manager UI. Compatible with the following report types: `PRIVACY_AND_MESSAGING` Data format: `INTEGER`"
+ },
+ {
   "name": "EUROPEAN_REGULATIONS_MESSAGES_SHOWN",
   "description": "Number of times a European regulations message was shown to users. Corresponds to \"European regulations messages shown\" in the Ad Manager UI. Compatible with the following report types: `PRIVACY_AND_MESSAGING` Data format: `INTEGER`"
+ },
+ {
+  "name": "EUROPEAN_REGULATIONS_NON_BLOCKING_MESSAGES_SHOWN",
+  "description": "Number of times a non-blocking European regulations message was shown to users. Corresponds to \"European regulations non-blocking messages shown\" in the Ad Manager UI. Compatible with the following report types: `PRIVACY_AND_MESSAGING` Data format: `INTEGER`"
  },
  {
   "name": "EUROPEAN_REGULATIONS_NO_CONSENT_RATE",
@@ -1136,6 +1172,30 @@
   "description": "The average effective cost-per-thousand-impressions earned from the ads delivered from cross publisher traffic. Corresponds to \"Off-property spend eCPM\" in the Ad Manager UI. Compatible with the following report types: `OFF_PROPERTY_CAMPAIGNS` Data format: `MONEY`"
  },
  {
+  "name": "OFF_PROPERTY_VIDEO_COMPLETES",
+  "description": "The number of times the video played to completion for off-property campaigns. Corresponds to \"Off-property completes\" in the Ad Manager UI. Compatible with the following report types: `OFF_PROPERTY_CAMPAIGNS` Data format: `INTEGER`"
+ },
+ {
+  "name": "OFF_PROPERTY_VIDEO_ENGAGED_VIEWS",
+  "description": "The number of engaged views for off-property campaigns: ad is viewed to completion or for 30s, whichever comes first. Corresponds to \"Off-property engaged views\" in the Ad Manager UI. Compatible with the following report types: `OFF_PROPERTY_CAMPAIGNS` Data format: `INTEGER`"
+ },
+ {
+  "name": "OFF_PROPERTY_VIDEO_FIRST_QUARTILES",
+  "description": "The number of times the video played to 25% of its length for off-property campaigns. Corresponds to \"Off-property first quartiles\" in the Ad Manager UI. Compatible with the following report types: `OFF_PROPERTY_CAMPAIGNS` Data format: `INTEGER`"
+ },
+ {
+  "name": "OFF_PROPERTY_VIDEO_MIDPOINTS",
+  "description": "The number of times the video reached its midpoint during play for off- property campaigns. Corresponds to \"Off-property midpoints\" in the Ad Manager UI. Compatible with the following report types: `OFF_PROPERTY_CAMPAIGNS` Data format: `INTEGER`"
+ },
+ {
+  "name": "OFF_PROPERTY_VIDEO_STARTS",
+  "description": "The number of impressions where the video was played for off-property campaigns. Corresponds to \"Off-property starts\" in the Ad Manager UI. Compatible with the following report types: `OFF_PROPERTY_CAMPAIGNS` Data format: `INTEGER`"
+ },
+ {
+  "name": "OFF_PROPERTY_VIDEO_THIRD_QUARTILES",
+  "description": "The number of times the video played to 75% of its length for off-property campaigns. Corresponds to \"Off-property third quartiles\" in the Ad Manager UI. Compatible with the following report types: `OFF_PROPERTY_CAMPAIGNS` Data format: `INTEGER`"
+ },
+ {
   "name": "ON_PLATFORM_MULTIPLE_CALL_ECPM",
   "description": "Average effective cost-per-thousand-impressions earned from the mediation on-platform multiple call, excluding CPD value. Corresponds to \"On-platform multiple call eCPM\" in the Ad Manager UI. Compatible with the following report types: `ON_PLATFORM_MULTICALL` Data format: `MONEY`"
  },
@@ -1260,6 +1320,26 @@
   "description": "Total pod eCPM without CPD. Corresponds to \"Total pod eCPM without CPD\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `MONEY`"
  },
  {
+  "name": "POD_REQUESTED_DURATION_SECONDS",
+  "description": "Total pod requested duration in seconds. Corresponds to \"Total pod requested duration (seconds)\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
+ },
+ {
+  "name": "POD_REQUESTS",
+  "description": "Total pod requests. Corresponds to \"Total pod requests\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
+ },
+ {
+  "name": "POD_SERVED_COUNT",
+  "description": "Total pod served count. Corresponds to \"Total pod served count\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
+ },
+ {
+  "name": "POD_SERVED_DURATION_SECONDS",
+  "description": "Total pod served duration in seconds. Corresponds to \"Total pod served duration (seconds)\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
+ },
+ {
+  "name": "POD_UNFILLED_DURATION_SECONDS",
+  "description": "Total pod unfilled duration in seconds. Corresponds to \"Total pod unfilled duration (seconds)\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
+ },
+ {
   "name": "POD_VIEWS",
   "description": "Total pod views. Corresponds to \"Total pod views\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
  },
@@ -1290,6 +1370,10 @@
  {
   "name": "REVENUE",
   "description": "Total amount of CPM, CPC, and CPD revenue based on the number of units served by the Google Ad Manager server, AdSense, Ad Exchange, and third-party Mediation networks. Corresponds to \"Total revenue\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `AD_SPEED` Data format: `MONEY`"
+ },
+ {
+  "name": "REVENUE_ON_ATTRIBUTED_ITEMS_PURCHASED",
+  "description": "The total amount users paid for items that were attributed to a view or click as defined by the sponsored product ad's line item settings. This value is revenue for the retailer. Corresponds to \"Revenue on attributed items purchased\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `MONEY`"
  },
  {
   "name": "REVENUE_PAID_THROUGH_MCM_AUTOPAYMENT",
@@ -1470,6 +1554,26 @@
  {
   "name": "SESSIONS",
   "description": "Count of sessions from Google Analytics. Corresponds to \"Sessions\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_AD_REQUEST_MATCH_RATE",
+  "description": "Percentage of multi-slot ad requests sent for sponsored product ads that returned at least one ad. Each sponsored product ad request can have multiple slots (or product tiles). The ad request is considered matched if at least one of the slots in the request is filled. Corresponds to \"Sponsored product ad request match rate\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `PERCENT`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_MATCHED_AD_REQUESTS",
+  "description": "Number of multi-slot ad requests sent for sponsored product ads that returned at least one ad. Each sponsored product ad request can have multiple slots (or product tiles). The ad request is considered matched if at least one of the slots in the request is filled. Corresponds to \"Sponsored product matched ad requests\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_SLOT_MATCH_RATE",
+  "description": "Percentage of requested sponsored product slots that returned an ad. Each sponsored product ad request can have multiple slots (or product tiles). This value counts each slot within each request. Example: If 6 ads were returned out of 10 total slots over 2 ad requests, this value is 60%. Corresponds to \"Sponsored product slot match rate\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `PERCENT`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_TOTAL_AD_REQUESTS",
+  "description": "Total number of multi-slot ad requests sent for sponsored product ads. Each sponsored product ad request can have multiple slots (or product tiles). This value counts the total number of ad requests, not the total number of slots in all requests. Corresponds to \"Sponsored product total ad requests\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_UNMATCHED_AD_REQUESTS",
+  "description": "Number of multi-slot ad requests sent for sponsored products that returned no ads. Each sponsored product ad request can have multiple slots (or product tiles). The ad request is considered unmatched if none of the slots in the request are filled. Corresponds to \"Sponsored product unmatched ad requests\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
  },
  {
   "name": "TAG_LOAD_TO_FIRST_AD_REQUEST_0_500_PERCENT",
@@ -2078,6 +2182,10 @@
  {
   "name": "YIELD_GROUP_AUCTIONS_WON",
   "description": "Number of winning bids received from Open Bidding buyers, even when the winning bid is placed at the end of a mediation for mobile apps chain. Corresponds to \"Yield group auctions won\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
+ },
+ {
+  "name": "YIELD_GROUP_BEGIN_TO_RENDER_IMPRESSIONS",
+  "description": "Total yield group impressions counted when creative begins to render. Corresponds to \"Yield group begin to render impressions\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
  },
  {
   "name": "YIELD_GROUP_BIDS",

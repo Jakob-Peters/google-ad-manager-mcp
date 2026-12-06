@@ -117,7 +117,8 @@ describe("gam_diagnose_order", () => {
             "</rows>",
         ),
       )
-      .mockResolvedValueOnce(soapResponse("getUsersByStatement", "<results><id>9</id><name>Alice</name></results>"));
+      // user names resolve over REST users.list since rev 20261203
+      .mockResolvedValueOnce(jsonResponse({ users: [{ name: "networks/1111/users/9", displayName: "Alice" }] }));
 
     const result = (await diagnoseOrderTool.handler({ order_id: "4001" })) as {
       verdict: string;

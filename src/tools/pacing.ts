@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { assertAllowedNetwork, getNetworkCode } from "../config.js";
 import { restGet, restListAll, idFromResourceName } from "../gam/rest/client.js";
-import { cond } from "../gam/rest/filter.js";
+import { and, cond } from "../gam/rest/filter.js";
 import { creativeFlagMeaning } from "../gam/flags.js";
 import { deliverySeriesDates, toNum } from "../gam/shape.js";
 import { networkMeta } from "../gam/network-meta.js";
@@ -29,7 +29,13 @@ interface RestLineItemPacing {
   endTime?: string;
   endTimeUnlimited?: boolean;
   goal?: { goalType?: string; unitType?: string; units?: string };
-  stats?: { impressionsDelivered?: string; clicksDelivered?: string; viewableImpressionsDelivered?: string; deliveryData?: string[] };
+  stats?: {
+    impressionsDelivered?: string;
+    clicksDelivered?: string;
+    viewableImpressionsDelivered?: string;
+    videoCompletionsDelivered?: string;
+    deliveryData?: string[];
+  };
   deliveryIndicator?: { expectedDeliveryPercentage?: number; actualDeliveryPercentage?: number };
   missingCreatives?: boolean;
 }
@@ -89,7 +95,8 @@ const ABSOLUTE_GOAL_UNITS = new Set([
   "IMPRESSIONS",
   "CLICKS",
   "VIEWABLE_IMPRESSIONS",
-  "IN_TARGET_IMPRESSIONS",
+  // IN_TARGET_IMPRESSIONS is deliberately absent: no LineItemStats counter measures it, and
+  // comparing raw impressions to an in-target goal overstates attainment
   "COMPLETED_VIEWS",
 ]);
 
@@ -133,7 +140,9 @@ export function computePacing(li: RestLineItemPacing, now: Date, timeZoneId?: st
       ? toNum(li.stats?.clicksDelivered)
       : li.goal?.unitType === "VIEWABLE_IMPRESSIONS"
         ? toNum(li.stats?.viewableImpressionsDelivered)
-        : toNum(li.stats?.impressionsDelivered);
+        : li.goal?.unitType === "COMPLETED_VIEWS"
+          ? toNum(li.stats?.videoCompletionsDelivered) // CPCV: a view goal measured in impressions reads ~2x attained
+          : toNum(li.stats?.impressionsDelivered);
 
   const endMs = li.endTime && !li.endTimeUnlimited && !li.endTime.startsWith("9999-") ? Date.parse(li.endTime) : undefined;
   const daysRemaining = endMs !== undefined ? Math.max(0, Math.round(((endMs - now.getTime()) / 86_400_000) * 10) / 10) : undefined;
@@ -156,8 +165,8 @@ export function computePacing(li: RestLineItemPacing, now: Date, timeZoneId?: st
       return units.map((u, i) => ({ date: dates[i]!, units: u }));
     })(),
     // The obvious reading of a low final value is "today is incomplete". It is
-    // not: the series ends yesterday. Verified 2026-08-26 by reconciling line
-    // an item.s array against a dated report — every figure matched,
+    // not: the series ends yesterday. Verified 2026-08-26 by reconciling a line
+    // item's array against a dated report — every figure matched,
     // including the low last day. Left unsaid, a real delivery drop gets
     // dismissed as an artefact, which is the more expensive mistake.
     dailyDeliveryNote:
@@ -243,18 +252,18 @@ const PACING_FIELDS =
 export const checkPacingTool = defineTool({
   name: "gam_check_pacing",
   description:
-    "MODE: read-only, instant (live line-item stats — no report job). UI: **Delivery → Delivery tools**. Pacing verdicts for one line item or a " +
+    "MODE: read-only, instant (live line-item stats — no report job). UI: **Delivery → Line items** (delivery progress). Pacing verdicts for one line item or a " +
     "whole order: AHEAD (≥105% of expected) / ON_PACE (95–105%) / BEHIND (80–95%) / AT_RISK (<80%) / COMPLETED / " +
-    "NOT_DELIVERING / NO_GOAL. Uses GAM's own delivery indicator (expected vs actual %, correct for all goal types " +
+    "UNDER_DELIVERED (flight ended below 99% of goal) / NOT_DELIVERING / NO_GOAL. Uses GAM's own delivery indicator (expected vs actual %, correct for all goal types " +
     "incl. DAILY/CPD) with elapsed-time math as fallback. OUTPUT: per-line-item rows with expected/actual %, " +
     "pacing ratio, 7-day daily delivery series, days remaining, missing-creatives flag; order mode adds a verdict " +
     "summary. WHEN TO USE: 'how is campaign X pacing', daily delivery checks, finding under-delivering items. " +
-    "For 'will it catch up' simulations use gam_forecast_existing_line_item.",
+    "For 'will it catch up' use gam_forecast_delivery (predicted delivery); for remaining inventory use gam_forecast_existing_line_item.",
   inputSchema: {
     line_item_id: z.string().optional().describe("Pace ONE line item."),
     order_id: z.string().optional().describe("Pace every line item in an order (up to 200)."),
-    only_problems: z.boolean().optional().describe("Order mode: return only BEHIND/AT_RISK/missing-creatives rows."),
-    network_code: z.string().optional(),
+    only_problems: z.boolean().optional().describe("Order mode: return only BEHIND, AT_RISK and UNDER_DELIVERED rows, plus rows with an informative missing-creatives flag."),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -279,7 +288,8 @@ export const checkPacingTool = defineTool({
       networkCode,
       "lineItems",
       {
-        filter: cond("order", "=", `networks/${networkCode}/orders/${orderId as string}`),
+        // archived items are no longer pacing anything — they only inflated the summary
+        filter: and(cond("order", "=", `networks/${networkCode}/orders/${orderId as string}`), cond("archived", "=", false)),
         maxItems: 200,
         params: { $fields: `nextPageToken,lineItems(${PACING_FIELDS})` },
       },

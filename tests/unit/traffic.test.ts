@@ -8,18 +8,20 @@ process.env.GOOGLE_AD_MANAGER_NETWORK_CODE = "1111";
 
 const { trafficDataTool } = await import("../../src/tools/traffic.js");
 
-function trafficResponse(inner: string): Response {
-  return new Response(
-    `<?xml version="1.0"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><getTrafficDataResponse xmlns="ns"><rval>${inner}</rval></getTrafficDataResponse></soap:Body></soap:Envelope>`,
-    { status: 200 },
-  );
+// REST :runTrafficData (rev 20261203). Values arrive as int64 strings.
+function trafficResponse(body: Record<string, unknown>): Response {
+  return new Response(JSON.stringify(body), { status: 200 });
 }
 
-const SERIES = (tag: string, start: string, vals: number[]) =>
-  `<${tag}><timeSeriesDateRange><startDate><year>2026</year><month>8</month><day>${start}</day></startDate>` +
-  `<endDate><year>2026</year><month>8</month><day>${Number(start) + vals.length - 1}</day></endDate></timeSeriesDateRange>` +
-  vals.map((v) => `<values>${v}</values>`).join("") +
-  `</${tag}>`;
+const SERIES = (tag: string, start: string, vals: number[]) => ({
+  [tag]: {
+    timeSeriesDateRange: {
+      startDate: { year: 2026, month: 8, day: Number(start) },
+      endDate: { year: 2026, month: 8, day: Number(start) + vals.length - 1 },
+    },
+    values: vals.map(String),
+  },
+});
 
 describe("gam_traffic_data", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
@@ -27,12 +29,12 @@ describe("gam_traffic_data", () => {
 
   it("parses all three daily series with totals and averages", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      trafficResponse(
-        SERIES("historicalTimeSeries", "1", [100, 200, 300]) +
-          SERIES("forecastedTimeSeries", "4", [400, 500]) +
-          SERIES("forecastedAssignedTimeSeries", "4", [40, 60]) +
-          "<overallDateRange><startDate><year>2026</year><month>8</month><day>1</day></startDate><endDate><year>2026</year><month>8</month><day>5</day></endDate></overallDateRange>",
-      ),
+      trafficResponse({
+        ...SERIES("historicalTimeSeries", "1", [100, 200, 300]),
+        ...SERIES("forecastedTimeSeries", "4", [400, 500]),
+        ...SERIES("forecastedAssignedTimeSeries", "4", [40, 60]),
+        overallDateRange: { startDate: { year: 2026, month: 8, day: 1 }, endDate: { year: 2026, month: 8, day: 5 } },
+      }),
     );
     const result = (await trafficDataTool.handler({
       start_date: "2026-08-01",
@@ -46,16 +48,25 @@ describe("gam_traffic_data", () => {
     expect(result.defaults_applied).toBeUndefined(); // targeting was given
   });
 
-  it("emits targeting exactly once and the date range in XSD order", async () => {
+  it("posts REST targeting + date range to :runTrafficData on the forecast queue", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(trafficResponse(SERIES("historicalTimeSeries", "1", [1])));
     await trafficDataTool.handler({ start_date: "2026-08-01", end_date: "2026-08-02", targeted_ad_unit_ids: ["123"] });
-    const body = String((vi.mocked(fetch).mock.calls[0]![1] as RequestInit).body);
-    // live-verified: targetingXml() carries its own <targeting> wrapper — double
-    // wrapping fails XSD validation ("expected geoTargeting|inventoryTargeting|…")
-    expect(body.match(/<targeting>/g)).toHaveLength(1);
-    expect(body).toContain("<trafficDataRequest><targeting>");
-    expect(body).toContain("<requestedDateRange><startDate><year>2026</year><month>8</month><day>1</day></startDate>");
-    expect(body.indexOf("<targeting>")).toBeLessThan(body.indexOf("<requestedDateRange>"));
+    const [url, init] = vi.mocked(fetch).mock.calls[0]!;
+    expect(String(url)).toContain("networks/1111:runTrafficData");
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({
+      targeting: { inventoryTargeting: { targetedAdUnits: [{ adUnit: "networks/1111/adUnits/123", includeDescendants: true }] } },
+      requestedDateRange: { startDate: { year: 2026, month: 8, day: 1 }, endDate: { year: 2026, month: 8, day: 2 } },
+    });
+  });
+
+  it("keeps a positional null for an unparseable day instead of shifting the series", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      trafficResponse({ historicalTimeSeries: { timeSeriesDateRange: {}, values: ["10", "x", "30"] } }),
+    );
+    const result = (await trafficDataTool.handler({ start_date: "2026-08-01", end_date: "2026-08-03", targeted_ad_unit_ids: ["1"] })) as {
+      traffic: { historical: { values: Array<number | null>; total?: number; unparsedDays?: number } };
+    };
+    expect(result.traffic.historical).toMatchObject({ values: [10, null, 30], total: 40, unparsedDays: 1 });
   });
 
   it("falls back to run-of-network loudly when no targeting is given", async () => {
@@ -64,7 +75,18 @@ describe("gam_traffic_data", () => {
       defaults_applied?: string[];
     };
     expect(result.defaults_applied?.[0]).toContain("root ad unit 999");
-    expect(String((vi.mocked(fetch).mock.calls[0]![1] as RequestInit).body)).toContain("<adUnitId>999</adUnitId>");
+    expect(String((vi.mocked(fetch).mock.calls[0]![1] as RequestInit).body)).toContain('"adUnit":"networks/1111/adUnits/999"');
+  });
+
+  it("geo-only targeting gets root inventory, flagged as narrowed (not run-of-network)", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(trafficResponse(SERIES("historicalTimeSeries", "1", [1])));
+    const result = (await trafficDataTool.handler({ start_date: "2026-08-01", end_date: "2026-08-02", geo_targeted_location_ids: [2840] })) as {
+      defaults_applied?: string[];
+    };
+    expect(result.defaults_applied?.[0]).toContain("narrowed by the other targeting");
+    const body = JSON.parse(String((vi.mocked(fetch).mock.calls[0]![1] as RequestInit).body));
+    expect(body.targeting.inventoryTargeting.targetedAdUnits[0].adUnit).toBe("networks/1111/adUnits/999");
+    expect(body.targeting.geoTargeting).toEqual({ targetedGeos: ["networks/1111/geoTargets/2840"] });
   });
 
   it("rejects a reversed date range before calling GAM", async () => {

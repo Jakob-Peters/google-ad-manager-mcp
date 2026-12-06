@@ -29,11 +29,11 @@ export const sitesTool = defineTool({
     "onboarding/approval audits. Child publisher detail lives on gam_child_publishers.",
   inputSchema: {
     search: z.string().optional().describe("Substring match on the site URL."),
-    approval_status: z.enum(["DRAFT", "UNCHECKED", "APPROVED", "DISAPPROVED", "REQUIRES_REVIEW"]).optional(),
+    approval_status: z.enum(["DRAFT", "UNCHECKED", "APPROVED", "DISAPPROVED", "REQUIRES_REVIEW"]).optional().describe("Only sites with this Google review status: DRAFT (not submitted), UNCHECKED (submitted, in review, cannot serve), APPROVED, DISAPPROVED, REQUIRES_REVIEW (deactivated for dormancy, must be resubmitted)."),
     origin: z.enum(["OWN_AND_OPERATED", "CHILD", "ALL"]).optional().describe("Default ALL (origin is derived client-side)."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 100."),
-    page_token: z.string().optional(),
-    network_code: z.string().optional(),
+    page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -128,7 +128,7 @@ function millipercentToPct(value: string | number | undefined): number | undefin
 export const childPublishersTool = defineTool({
   name: "gam_child_publishers",
   description:
-    "MODE: read-only. UI: **Multiple Customer Management**. MCM child publishers: name, email, child network code, approval/account/invitation status, " +
+    "MODE: read-only. UI: **Admin → Multiple Customer Management** (Ad Manager 360 only). MCM child publishers: name, email, child network code, approval/account/invitation status, " +
     "delegation type (MANAGE_ACCOUNT/MANAGE_INVENTORY), parent revenue share %, seller id, verification + " +
     "onboarding readiness. Pass earnings_month (YYYY-MM) to INSTEAD fetch that month's MCM EARNINGS per child — " +
     "total earnings, parent payment, child payment, deductions (currency-converted). " +
@@ -138,8 +138,8 @@ export const childPublishersTool = defineTool({
     search: z.string().optional().describe("Substring match on child publisher name."),
     earnings_month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("Fetch MCM earnings for this month instead of the roster."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 100."),
-    page_token: z.string().optional(),
-    network_code: z.string().optional(),
+    page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -172,7 +172,9 @@ export const childPublishersTool = defineTool({
         month: args.earnings_month,
         earningsCount: rows.length,
         total: response.totalSize,
+        truncated: Boolean(response.nextPageToken),
         ...(response.nextPageToken ? { next_page_token: response.nextPageToken } : {}),
+        ...(args.search ? { note: "earnings cannot be filtered by name — search was IGNORED; every child publisher's earnings are listed" } : {}),
         earnings: rows,
       };
     }
@@ -230,16 +232,16 @@ interface RestApplication {
 export const mobileAppsTool = defineTool({
   name: "gam_mobile_apps",
   description:
-    "MODE: read-only. UI: **Inventory → Apps**. The network's claimed mobile applications: name, application code, app store id(s), " +
-    "platform, approval status, developer, download URL. " +
+    "MODE: read-only. UI: **Inventory → Apps**. The network's claimed apps — mobile (Android/iOS) and CTV/console (Roku, Fire TV, Samsung/LG TV, Xbox, PlayStation): name, application code (the UI's App ID), app store id(s), " +
+    "platform, approval status (DRAFT/UNCHECKED/APPROVED/DISAPPROVED/APPEALING), developer, download URL. " +
     "OUTPUT: app rows. WHEN TO USE: 'is app X claimed/approved', app inventory setup checks, " +
     "resolving in-app ad unit ownership.",
   inputSchema: {
     search: z.string().optional().describe("Substring match on app name."),
     include_archived: z.boolean().optional().describe("Default false."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 100."),
-    page_token: z.string().optional(),
-    network_code: z.string().optional(),
+    page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -272,6 +274,7 @@ export const mobileAppsTool = defineTool({
       networkCode,
       ...page(rows, { limit, total: totalSize, hasMore: !exhausted }),
       ...(nextPageToken ? { next_page_token: nextPageToken } : {}),
+      ...(args.include_archived ? {} : { defaults_applied: ["include_archived not set → unarchived apps only"] }),
     };
   },
 });

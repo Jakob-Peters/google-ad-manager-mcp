@@ -3,7 +3,7 @@
  *
  * Usage: npm run extract-wsdl -- ForecastService [LineItemService ...]
  *
- * Fetches the v202605 WSDL for each service and writes a readable type digest
+ * Fetches the pinned-version WSDL for each service and writes a readable type digest
  * to catalog/wsdl/<Service>.md: every complexType with its ordered fields
  * (element order matters in GAM's document/literal schema!), plus enums.
  * Used as the authoritative field/order reference when hand-building envelopes
@@ -13,7 +13,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const VERSION = process.env.GAM_API_VERSION?.trim() || "v202605";
+const VERSION = process.env.GAM_API_VERSION?.trim() || "v202608";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT_DIR = join(ROOT, "catalog", "wsdl");
 

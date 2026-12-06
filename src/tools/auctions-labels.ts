@@ -27,22 +27,31 @@ interface RestPrivateAuctionDeal {
   privateAuctionDisplayName?: string;
   status?: string;
   externalDealId?: string;
-  buyerAccountId?: string;
+  programmaticBuyer?: string; // current: networks/{code}/programmaticBuyers/{id}
+  buyerAccountId?: string; // deprecated fallback
   buyerData?: { buyerEmails?: string[] };
   floorPrice?: unknown;
   dealPriority?: { priorityTier?: string };
   auctionPriorityEnabled?: boolean;
   creativeSizes?: Array<{ width?: number; height?: number; sizeType?: string }>;
+  startTime?: string;
   endTime?: string;
   updateTime?: string;
+  archived?: boolean;
+  publisherFloorExempt?: boolean;
+  blockOverrideEnabled?: boolean;
+  buyerPermissionType?: string;
+  targeting?: Record<string, unknown>;
 }
 
 export const privateAuctionsTool = defineTool({
   name: "gam_private_auctions",
   description:
     "MODE: read-only. UI: **Sales → Private auctions**. Private auctions and (optionally) their DEALS. Auction rows: id, name, description, " +
-    "archived, seller contacts. With include_deals or auction_id: deal rows — buyer account, status, FLOOR " +
-    "PRICE (converted to currency), deal priority, creative sizes, external deal id. " +
+    "archived, seller contacts. With include_deals or auction_id: deal rows — programmatic buyer id (gam_programmatic_buyers), status (PENDING/ACTIVE/SELLER_PAUSED/BUYER_PAUSED/CANCELED/COMPLETED), FLOOR " +
+    "PRICE (converted to currency), whether the deal skips the network's pricing rules (publisherFloorExempt), priority over open auction, block-override flag, buyer " +
+    "permission (negotiator only / bidder), deal priority, creative sizes, external deal id, flight, archived flag, and which " +
+    "targeting dimensions it carries. " +
     "OUTPUT: auctions (+deals). WHEN TO USE: 'what private auctions run', floor-price reviews, " +
     "'which buyers have deals on X'. Programmatic PROPOSALS (PG/preferred deals) live on gam_find_proposals.",
   inputSchema: {
@@ -51,8 +60,8 @@ export const privateAuctionsTool = defineTool({
     include_archived: z.boolean().optional().describe("Default false."),
     include_deals: z.boolean().optional().describe("Attach deals (default false; automatic with auction_id)."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
-    page_token: z.string().optional(),
-    network_code: z.string().optional(),
+    page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -90,7 +99,7 @@ export const privateAuctionsTool = defineTool({
           list.push({
             id: deal.privateAuctionDealId ?? idFromResourceName(deal.name),
             status: deal.status,
-            buyerAccountId: deal.buyerAccountId,
+            programmaticBuyerId: deal.programmaticBuyer ? idFromResourceName(deal.programmaticBuyer) : deal.buyerAccountId,
             buyerEmails: deal.buyerData?.buyerEmails,
             externalDealId: deal.externalDealId || undefined,
             floorPrice: moneyFromRest(deal.floorPrice) as Money | undefined,
@@ -99,7 +108,14 @@ export const privateAuctionsTool = defineTool({
             creativeSizes: (deal.creativeSizes ?? [])
               .map((s) => (s.width !== undefined && s.height !== undefined ? `${s.width}x${s.height}` : undefined))
               .filter((s): s is string => Boolean(s)),
+            ...(deal.startTime ? { startTime: deal.startTime } : {}),
             endTime: deal.endTime,
+            archived: deal.archived === true,
+            // floor-exempt deals bypass unified pricing rules — the floor above is then the ONLY floor
+            publisherFloorExempt: deal.publisherFloorExempt === true,
+            blockOverrideEnabled: deal.blockOverrideEnabled === true,
+            buyerPermissionType: deal.buyerPermissionType,
+            targetingDimensions: Object.keys(deal.targeting ?? {}),
           });
           dealsByAuction.set(key, list);
         }
@@ -126,6 +142,7 @@ export const privateAuctionsTool = defineTool({
       ...page(rows, { limit, total: totalSize, hasMore: !exhausted }),
       ...(nextPageToken ? { next_page_token: nextPageToken } : {}),
       ...(dealsNote ? { dealsNote } : {}),
+      ...(args.include_archived || auctionId ? {} : { defaults_applied: ["include_archived not set → unarchived auctions only"] }),
     };
   },
 });
@@ -149,8 +166,8 @@ export const labelsTool = defineTool({
     search: z.string().optional().describe("Substring match on label name."),
     include_inactive: z.boolean().optional().describe("Default false."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 100."),
-    page_token: z.string().optional(),
-    network_code: z.string().optional(),
+    page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -175,6 +192,7 @@ export const labelsTool = defineTool({
     }));
     return {
       networkCode,
+      ...(args.include_inactive ? {} : { defaults_applied: ["include_inactive not set → active labels only"] }),
       ...page(rows, { limit, total: totalSize, hasMore: !exhausted }),
       ...(nextPageToken ? { next_page_token: nextPageToken } : {}),
     };

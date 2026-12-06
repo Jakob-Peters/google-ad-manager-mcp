@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { idFromResourceName } from "../gam/rest/client.js";
-import { and, cond, contains } from "../gam/rest/filter.js";
+import { and, cond, contains, or } from "../gam/rest/filter.js";
 import { renderPath } from "../gam/shape.js";
 import { defineRestListTool } from "./rest-list.js";
 
@@ -106,6 +106,7 @@ export const cmsMetadataTool = defineRestListTool<RestCmsMetadataKey & RestCmsMe
     ...(raw.key ? { keyId: idFromResourceName(raw.key) } : {}),
   }),
   extra: (_rows, ctx) => ({ kind: (ctx.args.kind as string | undefined) ?? "keys" }),
+  ignoredInputs: (ctx) => (ctx.args.key_id && ctx.args.kind !== "values" ? ["key_id (only applies to kind=values)"] : []),
 });
 
 interface RestAdRule {
@@ -119,9 +120,16 @@ interface RestAdRule {
   frequencyCapBehavior?: string;
   maxImpressionsPerLineItemPerStream?: number;
   maxImpressionsPerLineItemPerPod?: number;
-  preroll?: unknown;
-  midrolls?: unknown[];
-  postroll?: unknown;
+  preroll?: { slotBehavior?: string };
+  midrolls?: Array<{ slotBehavior?: string }>;
+  postroll?: { slotBehavior?: string };
+}
+interface RestBreakTemplate {
+  adTagName?: string;
+  customTemplate?: boolean;
+  adBreakOptimizationType?: string;
+  fillOrderDirectionType?: string;
+  breakTemplateMembers?: Array<{ adSpot?: string; adSpotFillType?: string }>;
 }
 interface RestAdSpot {
   name?: string;
@@ -139,33 +147,53 @@ interface RestAdSpot {
   targetingType?: string;
 }
 
-export const adRulesTool = defineRestListTool<RestAdRule & RestAdSpot, Record<string, unknown>>({
+export const adRulesTool = defineRestListTool<RestAdRule & RestAdSpot & RestBreakTemplate, Record<string, unknown>>({
   name: "gam_ad_rules",
   description:
     "MODE: read-only. UI: **Video → Ad rules**. How video ad breaks are configured. kind=rules lists ad rules " +
-    "(status, priority, flight, frequency-cap behavior, per-stream and per-pod impression caps, and which break " +
-    "positions are configured — preroll / midrolls / postroll); kind=spots lists AD SPOTS (break templates: max " +
+    "(status, priority, flight, frequency-cap behavior, per-stream and per-pod impression caps, and each break " +
+    "position's slot behavior — preroll / midrolls / postroll: ALWAYS_SHOW, NEVER_SHOW, or DEFER to a lower-priority rule); kind=spots lists AD SPOTS (the individual positions a pod is built from: max " +
     "ads, min/max ad duration, total duration, flexible/custom flags, allowed line item types, backfill and " +
-    "inventory-sharing blocks). " +
-    "OUTPUT: rule or spot rows. WHEN TO USE: video demand setup questions — 'how many ads are allowed in a " +
+    "inventory-sharing blocks); kind=break_templates lists BREAK TEMPLATES (the ordered ad spots that make up a pod — each " +
+    "spot id with REQUIRED/OPTIONAL/CONDITIONAL fill, fill order, optimization by position or revenue, ad tag name). " +
+    "OUTPUT: rule, spot or template rows. WHEN TO USE: video demand setup questions — 'how many ads are allowed in a " +
     "break', 'which rule applies here', pod/break configuration audits.",
   inputSchema: {
-    kind: z.enum(["rules", "spots"]).optional().describe("Default rules."),
+    kind: z.enum(["rules", "spots", "break_templates"]).optional().describe("Default rules."),
     search: z.string().optional().describe("Substring match on the display name."),
     status: z.string().optional().describe("kind=rules: exact status filter, e.g. ACTIVE."),
   },
   defaultLimit: 50,
-  resource: (ctx) => (ctx.args.kind === "spots" ? "adSpots" : "adRules"),
+  resource: (ctx) => (ctx.args.kind === "spots" ? "adSpots" : ctx.args.kind === "break_templates" ? "breakTemplates" : "adRules"),
+  // spots and templates only carry a displayName when custom; the system-made ones are
+  // labelled by canonicalDisplayName / adTagName — search must reach those too
   filter: (ctx) =>
     and(
-      ctx.args.search ? contains("displayName", ctx.args.search as string) : undefined,
-      ctx.args.status && ctx.args.kind !== "spots" ? cond("status", "=", ctx.args.status as string) : undefined,
+      ctx.args.search
+        ? ctx.args.kind === "spots"
+          ? or(contains("displayName", ctx.args.search as string), contains("canonicalDisplayName", ctx.args.search as string))
+          : ctx.args.kind === "break_templates"
+            ? or(contains("displayName", ctx.args.search as string), contains("adTagName", ctx.args.search as string))
+            : contains("displayName", ctx.args.search as string)
+        : undefined,
+      ctx.args.status && (ctx.args.kind ?? "rules") === "rules" ? cond("status", "=", ctx.args.status as string) : undefined,
     ) || undefined,
   row: (raw, ctx) => {
+    if (ctx.args.kind === "break_templates") {
+      return {
+        id: idFromResourceName(raw.name),
+        name: raw.displayName ?? raw.adTagName,
+        adTagName: raw.adTagName,
+        customTemplate: raw.customTemplate === true,
+        optimization: raw.adBreakOptimizationType,
+        fillOrder: raw.fillOrderDirectionType,
+        spots: (raw.breakTemplateMembers ?? []).map((m) => ({ adSpotId: idFromResourceName(m.adSpot), fill: m.adSpotFillType })),
+      };
+    }
     if (ctx.args.kind === "spots") {
       return {
         id: idFromResourceName(raw.name),
-        name: raw.displayName,
+        name: raw.displayName ?? raw.canonicalDisplayName,
         canonicalName: raw.canonicalDisplayName,
         maxAds: raw.maxAds,
         maxDuration: raw.maxDuration,
@@ -188,14 +216,15 @@ export const adRulesTool = defineRestListTool<RestAdRule & RestAdSpot, Record<st
       frequencyCapBehavior: raw.frequencyCapBehavior,
       maxImpressionsPerLineItem: { perStream: raw.maxImpressionsPerLineItemPerStream, perPod: raw.maxImpressionsPerLineItemPerPod },
       breaks: {
-        preroll: Boolean(raw.preroll),
-        midrolls: (raw.midrolls ?? []).length,
-        postroll: Boolean(raw.postroll),
+        // every slot is required on an AdRule; whether it shows ads is its slotBehavior
+        preroll: raw.preroll?.slotBehavior,
+        midrolls: (raw.midrolls ?? []).map((m) => m.slotBehavior),
+        postroll: raw.postroll?.slotBehavior,
       },
     };
   },
   extra: (_rows, ctx) => ({ kind: (ctx.args.kind as string | undefined) ?? "rules" }),
-  ignoredInputs: (ctx) => (ctx.args.status && ctx.args.kind === "spots" ? ["status"] : []),
+  ignoredInputs: (ctx) => (ctx.args.status && (ctx.args.kind ?? "rules") !== "rules" ? ["status"] : []),
 });
 
 interface RestTaxonomyCategory {
@@ -208,25 +237,53 @@ interface RestTaxonomyCategory {
   groupingOnly?: boolean;
   taxonomyType?: string;
 }
+interface RestAdCategory {
+  name?: string;
+  displayName?: string;
+  parent?: string;
+  children?: string[];
+  type?: string;
+}
 
-export const taxonomyCategoriesTool = defineRestListTool<RestTaxonomyCategory, Record<string, unknown>>({
+export const taxonomyCategoriesTool = defineRestListTool<RestTaxonomyCategory & RestAdCategory, Record<string, unknown>>({
   name: "gam_taxonomy_categories",
   description:
-    "MODE: read-only. The IAB/Google TAXONOMY categories used to classify content and audience: id, name, full " +
-    "ancestor path, taxonomy type, and whether the node is grouping-only (not directly assignable). " +
-    "OUTPUT: category rows with their hierarchy path. WHEN TO USE: resolving taxonomy ids seen on content, " +
-    "audience segments or publisher-provided signal mappings (gam_admin_config).",
-  inputSchema: { search: z.string().optional().describe("Substring match on the category name.") },
+    "MODE: read-only. Two category catalogs. kind=taxonomy (default): the IAB/Google TAXONOMY categories used to classify " +
+    "content and audience — id, name, full ancestor path, taxonomy type, and whether the node is grouping-only (not directly " +
+    "assignable). kind=ad_categories: Google's AD categories — what an ad is about — with type GENERAL / SENSITIVE / " +
+    "RESTRICTED / VERTICAL, parent id and child ids (UI: **Protections** → category blocks). " +
+    "OUTPUT: category rows. WHEN TO USE: resolving taxonomy ids seen on content, audience segments or signal mappings " +
+    "(gam_admin_config); resolving the ad-category ids a pricing rule selects (gam_pricing_rules); 'which sensitive categories exist'.",
+  inputSchema: {
+    kind: z.enum(["taxonomy", "ad_categories"]).optional().describe("Default taxonomy."),
+    search: z.string().optional().describe("Substring match on the category name."),
+    ad_category_type: z.enum(["GENERAL", "SENSITIVE", "RESTRICTED", "VERTICAL"]).optional().describe("kind=ad_categories: only this type."),
+  },
   defaultLimit: 100,
   maxLimit: 1000,
-  resource: "taxonomyCategories",
-  filter: (ctx) => (ctx.args.search ? contains("displayName", ctx.args.search as string) : undefined),
-  row: (raw) => ({
+  resource: (ctx) => (ctx.args.kind === "ad_categories" ? "adCategories" : "taxonomyCategories"),
+  filter: (ctx) =>
+    and(
+      ctx.args.search ? contains("displayName", ctx.args.search as string) : undefined,
+      ctx.args.kind === "ad_categories" && ctx.args.ad_category_type ? cond("type", "=", ctx.args.ad_category_type as string) : undefined,
+    ) || undefined,
+  ignoredInputs: (ctx) => (ctx.args.ad_category_type && ctx.args.kind !== "ad_categories" ? ["ad_category_type (only applies to kind=ad_categories)"] : []),
+  extra: (_rows, ctx) => ({ kind: (ctx.args.kind as string | undefined) ?? "taxonomy" }),
+  row: (raw, ctx) =>
+    ctx.args.kind === "ad_categories"
+      ? {
+          id: idFromResourceName(raw.name),
+          name: raw.displayName,
+          type: raw.type,
+          parentId: idFromResourceName(raw.parent),
+          childIds: (raw.children ?? []).map(idFromResourceName),
+        }
+      : {
     id: raw.taxonomyCategoryId ?? idFromResourceName(raw.name),
     name: raw.displayName,
     parentId: raw.parentTaxonomyCategoryId,
     ...renderPath([...(raw.ancestorNames ?? []), raw.displayName]),
     taxonomyType: raw.taxonomyType,
     groupingOnly: raw.groupingOnly ?? false,
-  }),
+  },
 });

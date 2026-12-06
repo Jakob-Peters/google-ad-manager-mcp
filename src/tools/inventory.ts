@@ -97,12 +97,12 @@ export const adUnitTreeTool = defineTool({
   inputSchema: {
     search: z.string().optional().describe("Case-insensitive substring on name, code, or path."),
     parent_ad_unit_id: z.string().optional().describe("Only direct children of this ad unit."),
-    status: z.enum(["ACTIVE", "INACTIVE", "ARCHIVED"]).optional(),
+    status: z.enum(["ACTIVE", "INACTIVE", "ARCHIVED"]).optional().describe("Only this status. Default: all."),
     include_special_only: z.boolean().optional().describe("Only 'special' (explicitly targeted) ad units."),
     limit: z.number().int().min(1).max(1000).optional().describe("Default 100."),
-    offset: z.number().int().min(0).optional(),
+    offset: z.number().int().min(0).optional().describe("Rows to skip, from the previous page's nextOffset. Default 0."),
     refresh: z.boolean().optional().describe("Bypass the 1h cache."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();

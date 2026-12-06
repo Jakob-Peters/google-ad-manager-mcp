@@ -13,43 +13,55 @@ const NETWORK_JSON = JSON.stringify({
   effectiveRootAdUnit: "networks/1111/adUnits/9999",
 });
 
-const FORECAST_OK = `<?xml version="1.0"?>
-<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
-  <soap:Body><getAvailabilityForecastResponse xmlns="ns"><rval><availableUnits>1000</availableUnits></rval></getAvailabilityForecastResponse></soap:Body>
-</soap:Envelope>`;
+// REST :runAvailabilityForecast (rev 20261203)
+const FORECAST_OK = JSON.stringify({ availabilityForecastResult: { availableUnits: "1000" } });
+const isForecast = (url: unknown) => String(url).includes(":runAvailabilityForecast");
+const route = () =>
+  vi.mocked(fetch).mockImplementation((url) =>
+    Promise.resolve(new Response(isForecast(url) ? FORECAST_OK : NETWORK_JSON, { status: 200 })),
+  );
+const forecastBody = () =>
+  JSON.parse(String((vi.mocked(fetch).mock.calls.find(([u]) => isForecast(u))![1] as RequestInit).body)) as {
+    forecastingLineItem: { lineItem: { targeting: Record<string, unknown> } };
+  };
 
 describe("gam_forecast_availability handler (A9 contract + guards)", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
   afterEach(() => vi.unstubAllGlobals());
 
   it("A9: no targeting → root-ad-unit fallback with a loud defaults_applied flag", async () => {
-    vi.mocked(fetch).mockImplementation((url) =>
-      Promise.resolve(
-        String(url).includes("admanager.googleapis.com")
-          ? new Response(NETWORK_JSON, { status: 200 })
-          : new Response(FORECAST_OK, { status: 200 }),
-      ),
-    );
+    route();
     const result = (await forecastAvailabilityTool.handler({
       start_date: "now",
       end_date: "2999-12-31",
       sizes: [[300, 250]],
     })) as { defaults_applied?: string[]; forecast: { availableUnits?: number } };
+    expect(result.defaults_applied?.[0]).toContain("no targeting given");
     expect(result.defaults_applied?.[0]).toContain("9999");
     expect(result.forecast.availableUnits).toBe(1000);
-    // the SOAP envelope must actually target the root unit
-    const soapCallArgs = vi.mocked(fetch).mock.calls.find(([u]) => String(u).includes("ads.google.com"));
-    expect(String((soapCallArgs![1] as RequestInit).body)).toContain("<adUnitId>9999</adUnitId>");
+    // the request must actually target the root unit
+    expect(forecastBody().forecastingLineItem.lineItem.targeting.inventoryTargeting).toEqual({
+      targetedAdUnits: [{ adUnit: "networks/1111/adUnits/9999", includeDescendants: true }],
+    });
+  });
+
+  it("geo-only targeting still gets root inventory (REST requires it), flagged as narrowed — not run-of-network", async () => {
+    route();
+    const result = (await forecastAvailabilityTool.handler({
+      start_date: "now",
+      end_date: "2999-12-31",
+      sizes: [[300, 250]],
+      geo_targeted_location_ids: [2840],
+    })) as { defaults_applied?: string[] };
+    expect(result.defaults_applied?.[0]).toContain("no ad units/placements given");
+    expect(result.defaults_applied?.[0]).toContain("narrowed by the other targeting");
+    const t = forecastBody().forecastingLineItem.lineItem.targeting;
+    expect(t.inventoryTargeting).toEqual({ targetedAdUnits: [{ adUnit: "networks/1111/adUnits/9999", includeDescendants: true }] });
+    expect(t.geoTargeting).toEqual({ targetedGeos: ["networks/1111/geoTargets/2840"] });
   });
 
   it("no defaults_applied when targeting is explicit", async () => {
-    vi.mocked(fetch).mockImplementation((url) =>
-      Promise.resolve(
-        String(url).includes("admanager.googleapis.com")
-          ? new Response(NETWORK_JSON, { status: 200 })
-          : new Response(FORECAST_OK, { status: 200 }),
-      ),
-    );
+    route();
     const result = (await forecastAvailabilityTool.handler({
       start_date: "now",
       end_date: "2999-12-31",
@@ -59,15 +71,15 @@ describe("gam_forecast_availability handler (A9 contract + guards)", () => {
     expect(result.defaults_applied).toBeUndefined();
   });
 
-  it("rejects past start dates before any SOAP call", async () => {
+  it("rejects past start dates before any forecast call", async () => {
     vi.mocked(fetch).mockImplementation(() => Promise.resolve(new Response(NETWORK_JSON, { status: 200 })));
     await expect(
       forecastAvailabilityTool.handler({ start_date: "2000-01-01", end_date: "2999-12-31", sizes: [[300, 250]] }),
     ).rejects.toThrow(/in the past/);
-    expect(vi.mocked(fetch).mock.calls.every(([u]) => !String(u).includes("ads.google.com"))).toBe(true);
+    expect(vi.mocked(fetch).mock.calls.every(([u]) => !isForecast(u))).toBe(true);
   });
 
-  it("rejects hallucination-shaped audience segment ids before any SOAP call", async () => {
+  it("rejects hallucination-shaped audience segment ids before any forecast call", async () => {
     vi.mocked(fetch).mockImplementation(() => Promise.resolve(new Response(NETWORK_JSON, { status: 200 })));
     await expect(
       forecastAvailabilityTool.handler({

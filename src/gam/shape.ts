@@ -216,10 +216,12 @@ export function renderPath(
  * discard a genuine delivery change.
  */
 export function deliverySeriesDates(now: Date, timeZoneId: string | undefined, count: number): string[] {
+  // step CALENDAR days from today's local date — subtracting multiples of 24h from "now"
+  // lands on the wrong day across a DST change (23h/25h days)
+  const [y, m, d] = formatDateInZone(now, timeZoneId).split("-").map(Number);
   const dates: string[] = [];
   for (let back = count; back >= 1; back -= 1) {
-    const day = new Date(now.getTime() - back * 86_400_000);
-    dates.push(formatDateInZone(day, timeZoneId));
+    dates.push(new Date(Date.UTC(y!, m! - 1, d! - back)).toISOString().slice(0, 10));
   }
   return dates;
 }

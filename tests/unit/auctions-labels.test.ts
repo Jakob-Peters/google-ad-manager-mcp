@@ -34,7 +34,8 @@ describe("gam_private_auctions", () => {
               privateAuctionDealId: "700",
               privateAuctionId: "70",
               status: "ACTIVE",
-              buyerAccountId: "12345",
+              programmaticBuyer: "networks/1111/programmaticBuyers/12345",
+              buyerAccountId: "99999",
               floorPrice: { currencyCode: "EUR", units: "45", nanos: 500000000 },
               dealPriority: { priorityTier: "TIER2" },
               creativeSizes: [{ width: 970, height: 250 }, { width: 1, height: 1, sizeType: "NATIVE" }],
@@ -49,7 +50,7 @@ describe("gam_private_auctions", () => {
     expect(deals[0]).toMatchObject({
       id: "700",
       status: "ACTIVE",
-      buyerAccountId: "12345",
+      programmaticBuyerId: "12345", // current field wins over the deprecated buyerAccountId
       dealPriority: "TIER2",
       floorPrice: { amount: 45.5, currency: "EUR" },
       creativeSizes: ["970x250", "1x1"],

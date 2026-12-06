@@ -20,7 +20,7 @@ import { loadVocabulary, unknownNameMessage } from "../report-vocabulary.js";
  * LIVE-VERIFIED 2026-08-26: GAM ACCEPTS a metric fieldFilter in
  * ReportDefinition.filters and then IGNORES it. Four shapes were tried
  * (metricValueType PRIMARY / omitted, intValue / doubleValue, with and without
- * timePeriodIndex) and every one returned the unfiltered 5,152 rows for a
+ * timePeriodIndex) and every one returned the unfiltered result (thousands of rows) for a
  * report that should have returned a handful. Sending it anyway would produce
  * exactly the failure this whole remediation is about: plausible rows, no
  * error, a caller who believes the filter applied. So `having` is applied
@@ -204,7 +204,7 @@ export interface HavingResult {
  * The scope caveat is the whole point. GAM returned `totalRowCount` rows and we
  * fetched at most `maxRows` of them; filtering the fetched subset can hide
  * matching rows that were never fetched. Reporting "3 rows over 100k
- * impressions" when only the first 200 of 5,152 rows were scanned is the
+ * impressions" when only the first 200 of thousands of rows were scanned is the
  * silent under-scoping this remediation exists to remove — so when the scan was
  * incomplete, say so in the same breath as the answer.
  */

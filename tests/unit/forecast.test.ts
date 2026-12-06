@@ -6,7 +6,8 @@ vi.mock("../../src/gam/auth.js", () => ({
 
 process.env.GOOGLE_AD_MANAGER_NETWORK_CODE = "1111";
 
-const { buildAvailabilityForecastXml, healTargeting, getAvailabilityForecast, getDeliveryForecastByIds, isPastDate } = await import(
+// SOAP path — still live for device-category forecasts (REST ignores them; see src/gam/rest/forecast.ts)
+const { buildAvailabilityForecastXml, healTargeting, getAvailabilityForecast, isPastDate } = await import(
   "../../src/gam/soap/forecast.js"
 );
 
@@ -213,28 +214,5 @@ describe("getAvailabilityForecast — self-healing retry loop", () => {
     );
     const result = await getAvailabilityForecast({ ...BASE_PARAMS, targeting: { targetedAdUnitIds: ["1"] } });
     expect(result.goal).toEqual({ requestedImpressions: 500000, achievable: false, shortfall: 300000 });
-  });
-});
-
-describe("getDeliveryForecastByIds", () => {
-  beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("builds the byIds envelope and parses per-line-item forecasts with share-of-matched", async () => {
-    const envelope = `<?xml version="1.0"?>
-<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
-  <soap:Body><getDeliveryForecastByIdsResponse xmlns="ns"><rval>
-    <lineItemDeliveryForecasts><lineItemId>1</lineItemId><orderId>9</orderId><unitType>IMPRESSIONS</unitType><predictedDeliveryUnits>500</predictedDeliveryUnits><deliveredUnits>100</deliveredUnits><matchedUnits>1000</matchedUnits></lineItemDeliveryForecasts>
-    <lineItemDeliveryForecasts><lineItemId>2</lineItemId><predictedDeliveryUnits>300</predictedDeliveryUnits><matchedUnits>0</matchedUnits></lineItemDeliveryForecasts>
-  </rval></getDeliveryForecastByIdsResponse></soap:Body>
-</soap:Envelope>`;
-    vi.mocked(fetch).mockResolvedValueOnce(new Response(envelope, { status: 200 }));
-    const { forecasts } = await getDeliveryForecastByIds([1, 2], "1111", [777]);
-    expect(forecasts[0]).toMatchObject({ lineItemId: 1, orderId: 9, predictedDeliveryUnits: 500, matchedUnits: 1000, predictedShareOfMatched: 0.5 });
-    expect(forecasts[1]!.predictedShareOfMatched).toBeUndefined(); // matched 0 → no share
-    const sent = String((vi.mocked(fetch).mock.calls[0]![1] as RequestInit).body);
-    expect(sent).toContain("<lineItemIds>1</lineItemIds><lineItemIds>2</lineItemIds>");
-    expect(sent).toContain("<forecastOptions><ignoredLineItemIds>777</ignoredLineItemIds></forecastOptions>");
-    expect(String(vi.mocked(fetch).mock.calls[0]![0])).toContain("ForecastService");
   });
 });

@@ -40,10 +40,16 @@ export interface RestListToolSpec<Raw, Row> {
   filter?: (ctx: ListContext) => string | undefined;
   /** Extra query params (e.g. a $fields mask). */
   params?: (ctx: ListContext) => Record<string, string> | undefined;
+  /** AIP-132 orderBy, e.g. "updateTime desc". */
+  orderBy?: (ctx: ListContext) => string | undefined;
   /** Shape one raw API record into an output row. */
   row: (raw: Raw, ctx: ListContext) => Row;
+  /** Async post-step on the shaped page (e.g. resolve names with one extra call). Never changes row count. */
+  enrich?: (rows: Row[], ctx: ListContext) => Promise<Row[]>;
   /** Client-side predicate applied after fetching (for fields the API cannot filter). */
   postFilter?: (row: Row, ctx: ListContext) => boolean;
+  /** Whether the client-side filter applies to THIS call (default: always). Totals are only suppressed when it does. */
+  postFilterActive?: (ctx: ListContext) => boolean;
   /** Human-readable name of the client-side filter, used in the paging note. */
   postFilterLabel?: string;
   /** Extra top-level fields on the response envelope (cannot overwrite reserved keys). */
@@ -67,7 +73,7 @@ export function defineRestListTool<Raw, Row>(spec: RestListToolSpec<Raw, Row>): 
       ...(spec.inputSchema ?? {}),
       limit: z.number().int().min(1).max(maxLimit).optional().describe(`Default ${defaultLimit}.`),
       page_token: z.string().optional().describe("Continue a previous listing."),
-      network_code: z.string().optional(),
+      network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
     } as ZodRawShape,
     handler: async (args) => {
       const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -91,12 +97,14 @@ export function defineRestListTool<Raw, Row>(spec: RestListToolSpec<Raw, Row>): 
           maxItems: limit,
           pageToken: args.page_token as string | undefined,
           params: spec.params?.(ctx),
+          orderBy: spec.orderBy?.(ctx),
         },
       );
 
       let rows = items.map((raw) => spec.row(raw, ctx));
-      const filtering = Boolean(spec.postFilter);
-      if (spec.postFilter) rows = rows.filter((row) => spec.postFilter!(row, ctx));
+      if (spec.enrich) rows = await spec.enrich(rows, ctx);
+      const filtering = Boolean(spec.postFilter) && (spec.postFilterActive?.(ctx) ?? true);
+      if (filtering) rows = rows.filter((row) => spec.postFilter!(row, ctx));
 
       const ignored = spec.ignoredInputs?.(ctx) ?? [];
       const notes = [
@@ -108,10 +116,13 @@ export function defineRestListTool<Raw, Row>(spec: RestListToolSpec<Raw, Row>): 
           : []),
       ];
 
+      const extra = spec.extra?.(rows, ctx) ?? {};
+      // a spec's own note must survive alongside the envelope's notes, not be overwritten by them
+      if (typeof extra.note === "string") notes.unshift(extra.note);
       return {
         networkCode,
         // extra spreads FIRST so a spec can never overwrite the paging envelope
-        ...(spec.extra?.(rows, ctx) ?? {}),
+        ...extra,
         ...page(rows, {
           limit,
           // a client-side filter makes the upstream total describe a different set

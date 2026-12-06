@@ -42,23 +42,38 @@ const HEALTHY_LI = {
   targeting: { inventoryTargeting: { targetedAdUnits: [{ adUnit: "networks/1111/adUnits/9" }] } },
 };
 
-const ACTIVE_LICA =
-  "<results><creativeId>77</creativeId><status>ACTIVE</status><sizes><width>300</width><height>250</height></sizes></results>";
-const CREATIVE_77 = '<results xsi:type="ns:ImageCreative"><id>77</id><name>Banner</name><size><width>300</width><height>250</height></size></results>';
+// LICAs + creatives are REST since rev 20261203; the change log is still PQL (SOAP).
+const ACTIVE_LICA = {
+  lineItemCreativeAssociations: [
+    { name: "networks/1111/lineItems/42/creatives/77", creative: "networks/1111/creatives/77", status: "ACTIVE", sizes: [{ width: 300, height: 250, sizeType: "PIXEL" }] },
+  ],
+};
+const CREATIVE_77 = {
+  creatives: [{ name: "networks/1111/creatives/77", displayName: "Banner", size: { width: 300, height: 250, sizeType: "PIXEL" }, imageCreative: {} }],
+};
 
-// fetch order is deterministic: restGet + soapCall both enqueue synchronously on
-// the FIFO gamQueue (concurrency 1) → LI, order, LICAs, creatives, change-PQL
+type Reply = unknown | Error;
+/** Routes by URL so the mock never depends on queue/enqueue order. An Error value rejects. */
+function route(r: { li: Reply; order: Reply; licas: Reply; creatives: Reply; pql: Reply }) {
+  vi.mocked(fetch).mockImplementation(async (input) => {
+    const u = String(input);
+    const pick = (v: Reply) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v instanceof Response ? v : jsonResponse(v)));
+    if (u.includes("PublisherQueryLanguageService")) return pick(r.pql);
+    if (u.includes("/lineItems/42/creatives")) return pick(r.licas);
+    if (u.includes("/1111/creatives")) return pick(r.creatives);
+    if (u.includes("/orders/7")) return pick(r.order);
+    if (u.includes("/lineItems/42")) return pick(r.li);
+    throw new Error(`unexpected ${u}`);
+  });
+}
+const PQL_EMPTY = soapResponse("select", "<columnTypes><labelName>Id</labelName></columnTypes>");
+
 describe("gam_diagnose_line_item", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
   afterEach(() => vi.unstubAllGlobals());
 
   it("healthy delivering item → HEALTHY with all core checks OK", async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(jsonResponse(HEALTHY_LI))
-      .mockResolvedValueOnce(jsonResponse({ displayName: "Test Order", status: "APPROVED" }))
-      .mockResolvedValueOnce(soapResponse("getLineItemCreativeAssociationsByStatement", ACTIVE_LICA))
-      .mockResolvedValueOnce(soapResponse("getCreativesByStatement", CREATIVE_77))
-      .mockResolvedValueOnce(soapResponse("select", "<columnTypes><labelName>Id</labelName></columnTypes>"));
+    route({ li: HEALTHY_LI, order: { displayName: "Test Order", status: "APPROVED" }, licas: ACTIVE_LICA, creatives: CREATIVE_77, pql: PQL_EMPTY });
 
     const result = (await diagnoseLineItemTool.handler({ line_item_id: "42" })) as {
       verdict: string;
@@ -84,19 +99,13 @@ describe("gam_diagnose_line_item", () => {
   });
 
   it("paused item on a paused order with dead creatives → BROKEN, FAILs ordered before WARNs", async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(
-        jsonResponse({ ...HEALTHY_LI, status: "PAUSED", missingCreatives: true, startTime: "2999-06-01T00:00:00+01:00" }),
-      )
-      .mockResolvedValueOnce(jsonResponse({ displayName: "Test Order", status: "PAUSED" }))
-      .mockResolvedValueOnce(
-        soapResponse(
-          "getLineItemCreativeAssociationsByStatement",
-          "<results><creativeId>77</creativeId><status>INACTIVE</status></results>",
-        ),
-      )
-      .mockResolvedValueOnce(soapResponse("getCreativesByStatement", CREATIVE_77))
-      .mockResolvedValueOnce(soapResponse("select", ""));
+    route({
+      li: { ...HEALTHY_LI, status: "PAUSED", missingCreatives: true, startTime: "2999-06-01T00:00:00+01:00" },
+      order: { displayName: "Test Order", status: "PAUSED" },
+      licas: { lineItemCreativeAssociations: [{ creative: "networks/1111/creatives/77", status: "INACTIVE" }] },
+      creatives: CREATIVE_77,
+      pql: soapResponse("select", ""),
+    });
 
     const result = (await diagnoseLineItemTool.handler({ line_item_id: "42" })) as {
       verdict: string;
@@ -111,19 +120,13 @@ describe("gam_diagnose_line_item", () => {
   });
 
   it("COMPLETED item with a past flight is NOT broken (but is flagged if it finished short)", async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(
-        jsonResponse({
-          ...HEALTHY_LI,
-          status: "COMPLETED",
-          endTime: "2020-02-01T00:00:00+01:00",
-          deliveryIndicator: undefined,
-        }),
-      )
-      .mockResolvedValueOnce(jsonResponse({ displayName: "Test Order", status: "APPROVED" }))
-      .mockResolvedValueOnce(soapResponse("getLineItemCreativeAssociationsByStatement", ACTIVE_LICA))
-      .mockResolvedValueOnce(soapResponse("getCreativesByStatement", CREATIVE_77))
-      .mockResolvedValueOnce(soapResponse("select", ""));
+    route({
+      li: { ...HEALTHY_LI, status: "COMPLETED", endTime: "2020-02-01T00:00:00+01:00", deliveryIndicator: undefined },
+      order: { displayName: "Test Order", status: "APPROVED" },
+      licas: ACTIVE_LICA,
+      creatives: CREATIVE_77,
+      pql: soapResponse("select", ""),
+    });
 
     const result = (await diagnoseLineItemTool.handler({ line_item_id: "42" })) as {
       verdict: string;
@@ -137,12 +140,13 @@ describe("gam_diagnose_line_item", () => {
   });
 
   it("sub-fetch failures degrade to SKIPPED and surface in checks_skipped, never failing the diagnosis", async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(jsonResponse(HEALTHY_LI))
-      .mockResolvedValueOnce(jsonResponse({ displayName: "Test Order", status: "APPROVED" }))
-      .mockResolvedValueOnce(soapResponse("getLineItemCreativeAssociationsByStatement", ACTIVE_LICA))
-      .mockRejectedValueOnce(new Error("creative service down")) // creative join fails
-      .mockRejectedValueOnce(new Error("pql down")); // change log fails
+    route({
+      li: HEALTHY_LI,
+      order: { displayName: "Test Order", status: "APPROVED" },
+      licas: ACTIVE_LICA,
+      creatives: new Error("creative service down"), // creative join fails
+      pql: new Error("pql down"), // change log fails
+    });
 
     const result = (await diagnoseLineItemTool.handler({ line_item_id: "42" })) as {
       verdict: string;

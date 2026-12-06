@@ -90,14 +90,14 @@ export const findOrdersTool = defineTool({
   inputSchema: {
     search: z.string().optional().describe("Substring match on the order name."),
     advertiser_id: z.string().optional().describe("Company id of the advertiser (gam_companies)."),
-    status: z.enum(ORDER_STATUS).optional(),
+    status: z.enum(ORDER_STATUS).optional().describe("Only orders with this status."),
     team_id: z.string().optional().describe("Only orders with this team applied (gam_teams for ids)."),
-    trafficker_user_id: z.string().optional(),
-    programmatic: z.boolean().optional(),
+    trafficker_user_id: z.string().optional().describe("Only orders trafficked by this user id (gam_users)."),
+    programmatic: z.boolean().optional().describe("true = only programmatic orders, false = only non-programmatic."),
     include_archived: z.boolean().optional().describe("Default false."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
     page_token: z.string().optional().describe("Continue a previous listing."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -151,7 +151,7 @@ export const getOrderTool = defineTool({
   inputSchema: {
     order_id: z.string().min(1).describe("The GAM order id."),
     include_line_items: z.boolean().optional().describe("Include line-item rows (default true, up to 200)."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();

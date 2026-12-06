@@ -1,7 +1,7 @@
 import { GAM_REST_BASE, getTestNetworkCode } from "../../config.js";
 import { getAccessToken } from "../auth.js";
 import { GamError, translateError } from "../errors.js";
-import { gamQueue, testNetworkQueue, type RequestQueue } from "../queue.js";
+import { forecastQueue, gamQueue, testNetworkQueue, type RequestQueue } from "../queue.js";
 import { log } from "../../log.js";
 
 /**
@@ -21,8 +21,49 @@ export interface RestListOptions {
   params?: Record<string, string>;
 }
 
-function queueFor(networkCode: string): RequestQueue {
+/** Forecast methods have their own GAM quota (2 rps) — same rule as the SOAP ForecastService. */
+const FORECAST_METHOD = /:(runAvailabilityForecast|runDeliveryForecast|runTrafficData)$/;
+
+function queueFor(networkCode: string, path = ""): RequestQueue {
+  if (FORECAST_METHOD.test(path)) return forecastQueue;
   return networkCode === getTestNetworkCode() ? testNetworkQueue : gamQueue;
+}
+
+interface RestErrorBody {
+  error?: {
+    message?: string;
+    status?: string;
+    details?: Array<{
+      "@type"?: string;
+      reason?: string;
+      requestId?: string;
+      fieldViolations?: Array<{ field?: string; reason?: string; description?: string }>;
+    }>;
+  };
+}
+
+/** Exported for tests: REST error payload → GamError with field paths kept. */
+export function restError(status: number, text: string): GamError {
+  let body: RestErrorBody | undefined;
+  try {
+    body = JSON.parse(text) as RestErrorBody;
+  } catch {
+    return new GamError(translateError(`${status} ${text}`));
+  }
+  const err = body.error ?? {};
+  const details = err.details ?? [];
+  const requestId = details.find((d) => d.requestId)?.requestId;
+  const violations = details.flatMap((d) => d.fieldViolations ?? []).map((v) => ({
+    field: v.field,
+    reason: v.reason,
+    description: v.description,
+  }));
+  const reason = details.find((d) => d.reason)?.reason;
+  // GAM's message alone ("Entity was not found.") never says WHICH input — the field path does.
+  const where = violations.filter((v) => v.field).map((v) => `${v.field}: ${v.description ?? v.reason ?? ""}`.trim());
+  const detail = [`${status} ${err.status ?? ""} ${err.message ?? text}`, reason, ...where].filter(Boolean).join(" | ");
+  const shape = translateError(detail, requestId);
+  return new GamError(violations.length ? { ...shape, violations } : shape);
 }
 
 async function doFetch(url: string, init: RequestInit, label: string): Promise<unknown> {
@@ -37,15 +78,9 @@ async function doFetch(url: string, init: RequestInit, label: string): Promise<u
   });
   const text = await response.text();
   if (!response.ok) {
-    let detail = text;
-    try {
-      const parsed = JSON.parse(text) as { error?: { message?: string; status?: string } };
-      detail = `${response.status} ${parsed.error?.status ?? ""} ${parsed.error?.message ?? text}`;
-    } catch {
-      detail = `${response.status} ${text}`;
-    }
-    log.warn("rest", `${label} failed`, detail.slice(0, 300));
-    throw new GamError(translateError(detail));
+    const error = restError(response.status, text);
+    log.warn("rest", `${label} failed`, error.message.slice(0, 300));
+    throw error;
   }
   return text ? (JSON.parse(text) as unknown) : {};
 }
@@ -64,7 +99,7 @@ export async function restGet(path: string, networkCode: string, options: RestLi
 
 export async function restPost(path: string, networkCode: string, body?: unknown): Promise<unknown> {
   const url = `${GAM_REST_BASE}/${path}`;
-  return queueFor(networkCode).add(
+  return queueFor(networkCode, path).add(
     () => doFetch(url, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) }, `POST ${path}`),
     `POST ${path}`,
   );

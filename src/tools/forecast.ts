@@ -6,7 +6,7 @@ import {
   getDeliveryForecastByIds,
   isPastDate,
   type ForecastTargetingInput,
-} from "../gam/soap/forecast.js";
+} from "../gam/rest/forecast.js";
 import { networkMeta } from "../gam/network-meta.js";
 import { restGet } from "../gam/rest/client.js";
 import { defineTool } from "./registry.js";
@@ -37,14 +37,14 @@ const customTargetingSchema = z
 export const forecastAvailabilityTool = defineTool({
   name: "gam_forecast_availability",
   description:
-    "MODE: read-only compute (creates no entities). UI: **Inventory → Traffic forecast**. Availability forecast for a PROSPECTIVE booking: how many " +
+    "MODE: read-only compute (creates no entities). UI: **Delivery → Line items → Forecasting (Check inventory)**. Availability forecast for a PROSPECTIVE booking: how many " +
     "impressions are available/matched/possible for given dates, sizes and targeting — the pre-booking inventory " +
     "check. Targeting SHOULD be explicit (ad units and/or placements; optional geo, key-values, audience segments, " +
-    "device categories). If NO targeting is given at all, the forecast falls back to the network root ad unit " +
-    "(run-of-network) and the response carries `defaults_applied`. Simulates a CPM line item with a LIFETIME impressions goal. Self-heals invalid targeting ids (stale " +
+    "device categories). If no ad units/placements are given, inventory falls back to the network root ad unit " +
+    "(whole network, narrowed by any other targeting) and the response carries `defaults_applied`. Simulates a CPM line item with a LIFETIME impressions goal. Self-heals invalid targeting ids (stale " +
     "key-values, untargetable geo) by removing them, retrying, and reporting what was removed under `selfHealed`. " +
     "OUTPUT: available/matched/possible/delivered/reserved units, goal achievability when goal_impressions is set, " +
-    "optional contending line items, per-criteria and per-size breakdowns. " +
+    "the same forecast in VIEWABLE impressions (alternativeUnitTypes), optional contending line items, per-criteria and per-size breakdowns. " +
     "NOT the same as gam_forecast_existing_line_item (that one forecasts an EXISTING line item by id).",
   inputSchema: {
     start_date: z.string().describe('"YYYY-MM-DD" or "now" (today starts immediately).'),
@@ -52,20 +52,21 @@ export const forecastAvailabilityTool = defineTool({
     sizes: sizeSchema,
     goal_impressions: z.number().int().positive().optional().describe("Booking goal. Omit for max-availability."),
     targeted_ad_unit_ids: z.array(z.string()).optional().describe("GAM ad unit ids to target (descendants included)."),
-    excluded_ad_unit_ids: z.array(z.string()).optional(),
+    excluded_ad_unit_ids: z.array(z.string()).optional().describe("GAM ad unit ids to exclude (descendants included)."),
     targeted_placement_ids: z.array(z.string()).optional().describe("GAM placement ids."),
     geo_targeted_location_ids: z.array(z.number().int()).optional().describe("Geo criteria ids (gam_geo_lookup)."),
-    geo_excluded_location_ids: z.array(z.number().int()).optional(),
+    geo_excluded_location_ids: z.array(z.number().int()).optional().describe("Geo criteria ids to exclude (gam_geo_lookup)."),
     custom_targeting: customTargetingSchema.optional(),
-    audience_segment_ids: z.array(z.string()).optional().describe("Audience segment ids (9-10 digits)."),
-    device_categories: z.array(z.enum(["DESKTOP", "SMARTPHONE", "MOBILE", "TABLET", "FEATURE_PHONE", "CONNECTED_TV"])).optional(),
+    audience_segment_ids: z.array(z.string()).optional().describe("Audience segment ids (gam_audience_segments; third-party ones may end in ~direct or ~global)."),
+    device_categories: z.array(z.enum(["DESKTOP", "SMARTPHONE", "MOBILE", "TABLET", "FEATURE_PHONE", "CONNECTED_TV"])).optional().describe("Device categories to target. MOBILE is an alias for SMARTPHONE (tablets are TABLET). Forecasts with this set run over SOAP, because REST ignores device targeting."),
     frequency_cap: z
       .object({
         max_impressions: z.number().int().positive(),
         time_unit: z.enum(["HOUR", "DAY", "WEEK", "MONTH", "LIFETIME"]),
         num_time_units: z.number().int().positive().optional(),
       })
-      .optional(),
+      .optional()
+      .describe("Frequency cap: at most max_impressions per user per num_time_units (default 1) × time_unit."),
     line_item_type: z.enum(["STANDARD", "SPONSORSHIP"]).optional().describe("Default STANDARD."),
     include_contending_line_items: z.boolean().optional().describe("List line items competing for this inventory."),
     include_targeting_breakdown: z.boolean().optional().describe("Per-criteria available/matched breakdown."),
@@ -105,17 +106,19 @@ export const forecastAvailabilityTool = defineTool({
 
     // A9: no targeting at all → loud run-of-network fallback
     const defaultsApplied: string[] = [];
-    const hasAnyTargeting = Boolean(
-      targeting.targetedAdUnitIds?.length ||
-        targeting.targetedPlacementIds?.length ||
-        targeting.geoTargetedLocationIds?.length ||
-        targeting.customTargeting?.length ||
-        targeting.audienceSegmentIds?.length,
-    );
-    if (!hasAnyTargeting) {
-      if (!meta.rootAdUnitId) throw new Error("No targeting given and the network root ad unit could not be resolved.");
+    // REST requires inventory targeting ("lineItem.targeting.inventoryTargeting: Required value is
+    // missing", live 2026-12-06) where SOAP implied the whole network. Same meaning, made explicit.
+    if (!targeting.targetedAdUnitIds?.length && !targeting.targetedPlacementIds?.length) {
+      if (!meta.rootAdUnitId) throw new Error("No ad units/placements given and the network root ad unit could not be resolved.");
+      const anyOther = Boolean(
+        targeting.geoTargetedLocationIds?.length || targeting.customTargeting?.length || targeting.audienceSegmentIds?.length || targeting.deviceCategories?.length,
+      );
       targeting.targetedAdUnitIds = [meta.rootAdUnitId];
-      defaultsApplied.push(`no targeting given → targeted the network root ad unit ${meta.rootAdUnitId} (run-of-network)`);
+      defaultsApplied.push(
+        anyOther
+          ? `no ad units/placements given → inventory = the network root ad unit ${meta.rootAdUnitId} (whole network), narrowed by the other targeting you gave`
+          : `no targeting given → targeted the network root ad unit ${meta.rootAdUnitId} (run-of-network)`,
+      );
     }
 
     const cap = args.frequency_cap as { max_impressions: number; time_unit: "HOUR" | "DAY" | "WEEK" | "MONTH" | "LIFETIME"; num_time_units?: number } | undefined;
@@ -150,15 +153,16 @@ const FORECASTABLE_LINE_ITEM_TYPES = new Set(["STANDARD", "SPONSORSHIP"]);
 export const forecastExistingLineItemTool = defineTool({
   name: "gam_forecast_existing_line_item",
   description:
-    "MODE: read-only compute. UI: **Inventory → Traffic forecast**. Availability forecast for an EXISTING line item by id — can it (still) reach its " +
+    "MODE: read-only compute. UI: **Delivery → Line items → (line item) → Forecast tab**. Availability forecast for an EXISTING line item by id — can it (still) reach its " +
     "goal, and what contends with it? GAM supports this for SPONSORSHIP and STANDARD line items only. " +
-    "OUTPUT: available/matched/possible/delivered/reserved units + contending line items (on by default). " +
+    "OUTPUT: available/matched/possible/delivered/reserved units, the same in VIEWABLE impressions (alternativeUnitTypes), " +
+    "and contending line items (on by default). " +
     "NOT the same as gam_forecast_availability (that one forecasts a hypothetical new booking).",
   inputSchema: {
     line_item_id: z.number().int().positive().describe("The GAM line item id."),
     include_contending_line_items: z.boolean().optional().describe("Default true."),
     include_targeting_breakdown: z.boolean().optional().describe("Per-criteria breakdown (default false)."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -216,14 +220,15 @@ export const forecastDeliveryTool = defineTool({
   inputSchema: {
     line_item_ids: z.array(z.string().regex(/^\d+$/)).min(1).max(20).describe("Existing line item ids to simulate together."),
     ignored_line_item_ids: z.array(z.string().regex(/^\d+$/)).optional().describe("Line items to EXCLUDE from contention."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
     assertAllowedNetwork(networkCode);
     const ids = (args.line_item_ids as string[]).map(Number);
     const ignored = ((args.ignored_line_item_ids as string[] | undefined) ?? []).map(Number);
-    const { forecasts, requestId } = await getDeliveryForecastByIds(ids, networkCode, ignored);
+    if ([...ids, ...ignored].some((id) => !Number.isSafeInteger(id))) throw new Error("a line item id exceeds the safe integer range");
+    const { forecasts } = await getDeliveryForecastByIds(ids, networkCode, ignored);
 
     // D8: a goal-less line item (AdX fill, house, most programmatic) has no
     // delivery to predict, and GAM says so with a plain 0. Rendered as
@@ -254,7 +259,6 @@ export const forecastDeliveryTool = defineTool({
     const anyNotApplicable = annotated.some((f) => "notApplicable" in f);
     return {
       networkCode,
-      requestId,
       forecasts: annotated,
       ...(anyNotApplicable
         ? { valueNotes: ["one or more line items have no delivery goal — see notApplicable on those rows"] }

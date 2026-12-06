@@ -8,49 +8,56 @@ process.env.GOOGLE_AD_MANAGER_NETWORK_CODE = "1111";
 
 const { findProposalsTool, getProposalTool } = await import("../../src/tools/proposals.js");
 
-function soapResponse(method: string, inner: string): Response {
-  return new Response(
-    `<?xml version="1.0"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><${method}Response xmlns="ns"><rval>${inner}</rval></${method}Response></soap:Body></soap:Envelope>`,
-    { status: 200 },
-  );
-}
+// REST since rev 20261203. Proposals carry no workflow `status` any more — the
+// search filters on negotiation status / sold / advertiser instead.
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
-const PROPOSAL_XML =
-  "<results><id>301</id><isProgrammatic>true</isProgrammatic><dfpOrderId>4001</dfpOrderId><name>Q4 PG deal</name>" +
-  "<startDateTime><date><year>2026</year><month>10</month><day>1</day></date><hour>0</hour><minute>0</minute><second>0</second><timeZoneId>Europe/Berlin</timeZoneId></startDateTime>" +
-  "<status>APPROVED</status><isArchived>false</isArchived>" +
-  "<advertiser><companyId>900</companyId><type>ADVERTISER</type></advertiser>" +
-  "<agencies><companyId>950</companyId><type>AGENCY</type></agencies>" +
-  "<currencyCode>EUR</currencyCode><isSold>true</isSold>" +
-  "<marketplaceInfo><marketplaceId>m1</marketplaceId><negotiationStatus>FINALIZED</negotiationStatus></marketplaceInfo></results>";
+const PROPOSAL = {
+  name: "networks/1111/proposals/301",
+  displayName: "Q4 PG deal",
+  order: "networks/1111/orders/4001",
+  startTime: "2026-09-30T22:00:00Z",
+  archived: false,
+  sold: true,
+  advertiser: "networks/1111/companies/900",
+  agencies: [{ company: "networks/1111/companies/950", type: "PRIMARY_AGENCY" }],
+  currencyCode: "EUR",
+  marketplaceInfo: { negotiationStatus: "FINALIZED", programmaticBuyer: "networks/1111/programmaticBuyers/77" },
+};
 
 describe("gam_find_proposals", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
   afterEach(() => vi.unstubAllGlobals());
 
-  it("binds all filters and shapes rows incl. negotiation status and linked order", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      soapResponse("getProposalsByStatement", `<totalResultSetSize>1</totalResultSetSize>${PROPOSAL_XML}`),
-    );
-    const result = (await findProposalsTool.handler({ search: "Q4", status: "APPROVED", programmatic_only: true })) as {
+  it("builds all filters server-side and shapes rows incl. negotiation status and linked order", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(json({ proposals: [PROPOSAL], totalSize: 1 }));
+    const result = (await findProposalsTool.handler({ search: "Q4", negotiation_status: "FINALIZED", sold: true, advertiser_id: "900" })) as {
       items: Array<Record<string, unknown>>;
     };
-    const sent = String((vi.mocked(fetch).mock.calls[0]![1] as RequestInit).body);
-    expect(sent).toContain("name LIKE :search AND status = :status AND isProgrammatic = :isProgrammatic AND isArchived = :isArchived");
-    expect(sent).toContain("<value>%Q4%</value>");
-    expect(sent).toContain('<value xsi:type="BooleanValue"><value>true</value></value>');
+    const url = new URL(String(vi.mocked(fetch).mock.calls[0]![0]));
+    expect(url.searchParams.get("filter")).toBe(
+      '(displayName = "*Q4*") AND (marketplaceInfo.negotiationStatus = "FINALIZED") AND (sold = true) AND ' +
+        '(advertiser = "networks/1111/companies/900") AND (archived = false)',
+    );
+    expect(url.searchParams.get("orderBy")).toBe("updateTime desc");
     expect(result.items[0]).toMatchObject({
-      id: 301,
+      id: "301",
       name: "Q4 PG deal",
       isProgrammatic: true,
-      status: "APPROVED",
       negotiationStatus: "FINALIZED",
-      orderId: 4001,
-      advertiserId: 900,
-      agencyIds: [950],
+      programmaticBuyerId: "77",
+      orderId: "4001",
+      advertiserId: "900",
+      agencies: [{ companyId: "950", type: "PRIMARY_AGENCY" }],
       isSold: true,
       currencyCode: "EUR",
     });
+  });
+
+  it("include_archived drops the archived filter", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(json({ proposals: [] }));
+    await findProposalsTool.handler({ include_archived: true });
+    expect(new URL(String(vi.mocked(fetch).mock.calls[0]![0])).searchParams.get("filter")).toBeNull();
   });
 });
 
@@ -58,44 +65,56 @@ describe("gam_get_proposal", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
   afterEach(() => vi.unstubAllGlobals());
 
-  it("joins proposal line items with net rate/cost converted from micros exactly once", async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(soapResponse("getProposalsByStatement", `<totalResultSetSize>1</totalResultSetSize>${PROPOSAL_XML}`))
-      .mockResolvedValueOnce(
-        soapResponse(
-          "getProposalLineItemsByStatement",
-          "<totalResultSetSize>1</totalResultSetSize>" +
-            "<results><id>7001</id><proposalId>301</proposalId><name>PG line 1</name>" +
-            "<goal><goalType>LIFETIME</goalType><unitType>IMPRESSIONS</unitType><units>500000</units></goal>" +
-            "<dfpLineItemId>5555</dfpLineItemId><lineItemType>SPONSORSHIP</lineItemType><rateType>CPM</rateType>" +
-            "<isSold>true</isSold><isArchived>false</isArchived>" +
-            "<netRate><currencyCode>EUR</currencyCode><microAmount>45000000</microAmount></netRate>" +
-            "<netCost><currencyCode>EUR</currencyCode><microAmount>22500000000</microAmount></netCost>" +
-            "<computedStatus>DELIVERING</computedStatus><reservationStatus>RESERVED</reservationStatus></results>",
-        ),
-      );
+  it("joins proposal line items with net rate converted from units+nanos exactly once, via an explicit field mask", async () => {
+    vi.mocked(fetch).mockImplementation(async (url) =>
+      String(url).includes("/proposalLineItems")
+        ? json({
+            proposalLineItems: [
+              {
+                name: "networks/1111/proposalLineItems/7001",
+                displayName: "PG line 1",
+                goal: { goalType: "LIFETIME", unitType: "IMPRESSIONS", units: "500000" },
+                lineItem: "networks/1111/lineItems/5555",
+                lineItemType: "SPONSORSHIP",
+                costType: "CPM",
+                sold: true,
+                archived: false,
+                netRate: { currencyCode: "EUR", units: "45" },
+                computedStatus: "DELIVERING",
+                reservationStatus: "RESERVED",
+                stats: { lastSevenDayImpressions: ["1", "2", "3", "4", "5", "6", "7"] },
+              },
+            ],
+            totalSize: 1,
+          })
+        : json(PROPOSAL),
+    );
     const result = (await getProposalTool.handler({ proposal_id: "301" })) as {
       proposal: Record<string, unknown>;
       proposalLineItems: Array<Record<string, unknown>>;
     };
-    const sentLines = String((vi.mocked(fetch).mock.calls[1]![1] as RequestInit).body);
-    expect(sentLines).toContain("proposalId = :proposalId");
-    expect(result.proposal).toMatchObject({ id: 301, status: "APPROVED" });
+    const pliUrl = new URL(String(vi.mocked(fetch).mock.calls.find(([u]) => String(u).includes("/proposalLineItems"))![0]));
+    expect(pliUrl.searchParams.get("filter")).toBe('proposal = "networks/1111/proposals/301"');
+    // Google's DEFAULT mask 400s (growbird_display_status) — fields must be named explicitly
+    const mask = pliUrl.searchParams.get("$fields")!;
+    expect(mask).toContain("proposalLineItems.netRate");
+    expect(mask).not.toMatch(/(^|,)proposalLineItems(,|$)/);
+    expect(result.proposal).toMatchObject({ id: "301", negotiationStatus: "FINALIZED" });
     expect(result.proposalLineItems[0]).toMatchObject({
-      id: 7001,
+      id: "7001",
       name: "PG line 1",
       computedStatus: "DELIVERING",
-      rateType: "CPM",
-      netRate: { amount: 45, currency: "EUR" }, // micros ÷ 1e6, exactly once
-      netCost: { amount: 22500, currency: "EUR" },
+      costType: "CPM",
+      netRate: { amount: 45, currency: "EUR" },
       goal: { units: 500000, unitType: "IMPRESSIONS", goalType: "LIFETIME" },
-      lineItemId: 5555,
+      lineItemId: "5555",
       reservationStatus: "RESERVED",
+      impressionsLast7Days: [1, 2, 3, 4, 5, 6, 7],
     });
   });
 
   it("errors clearly when the proposal does not exist", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(soapResponse("getProposalsByStatement", "<totalResultSetSize>0</totalResultSetSize>"));
-    await expect(getProposalTool.handler({ proposal_id: "999" })).rejects.toThrow(/not found/);
+    vi.mocked(fetch).mockImplementation(async () => json({ error: { code: 404, message: "Requested entity was not found.", status: "NOT_FOUND" } }, 404));
+    await expect(getProposalTool.handler({ proposal_id: "999" })).rejects.toThrow(/not found/i);
   });
 });

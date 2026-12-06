@@ -1,15 +1,17 @@
 import { z } from "zod";
 import { assertAllowedNetwork, getNetworkCode } from "../config.js";
-import { restListAll, idFromResourceName } from "../gam/rest/client.js";
-import { and, cond, contains } from "../gam/rest/filter.js";
+import { restGet, restListAll, idFromResourceName } from "../gam/rest/client.js";
+import { and, cond, contains, inList, or } from "../gam/rest/filter.js";
 import { page } from "../gam/shape.js";
-import { soapCall, child, children, num, text } from "../gam/soap/client.js";
+import { GamError } from "../gam/errors.js";
+import { soapCall, child, children, text } from "../gam/soap/client.js";
 import { statementXml, MAX_PAGE_SIZE } from "../gam/soap/statement.js";
 import { defineTool } from "./registry.js";
 
 /**
- * I2 gam_teams (REST) · I3 gam_users (SOAP — REST users has NO list method and
- * no team memberships; UserService + UserTeamAssociationService fill the gap).
+ * I2 gam_teams (REST) · I3 gam_users (REST users.list since rev 20261203; team
+ * MEMBERSHIP has no REST equivalent, so that one lookup stays on SOAP
+ * UserTeamAssociationService).
  */
 
 interface RestTeam {
@@ -25,16 +27,16 @@ interface RestTeam {
 export const teamsTool = defineTool({
   name: "gam_teams",
   description:
-    "MODE: read-only. UI: **Admin → Access & authorisation**. List/search the network's teams: id, name, description, access type, all-companies/" +
+    "MODE: read-only. UI: **Admin → Access & authorization**. List/search the network's teams: id, name, description, access type, all-companies/" +
     "all-inventory flags, status. OUTPUT: team rows — ids resolve the teamIds on orders (gam_find_orders) and " +
     "companies. Team MEMBERSHIP (which users) lives on gam_users (team_id param). " +
     "WHEN TO USE: resolving team ids→names on orders/advertisers; listing the team structure.",
   inputSchema: {
     search: z.string().optional().describe("Substring match on team name."),
-    status: z.enum(["ACTIVE", "INACTIVE"]).optional(),
+    status: z.enum(["ACTIVE", "INACTIVE"]).optional().describe("Only this status. Default: all."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
-    page_token: z.string().optional(),
-    network_code: z.string().optional(),
+    page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -63,58 +65,109 @@ export const teamsTool = defineTool({
   },
 });
 
-interface SoapUserRow {
-  id?: number;
+interface RestUser {
+  name?: string;
+  displayName?: string;
+  email?: string;
+  role?: string;
+  active?: boolean;
+  serviceAccount?: boolean;
+}
+
+interface UserRow {
+  id?: string;
   name?: string;
   email?: string;
-  roleId?: number;
+  roleId?: string;
   roleName?: string;
-  isActive?: boolean;
-  isServiceAccount?: boolean;
-  teamIds?: number[];
+  isActive: boolean;
+  isServiceAccount: boolean;
+  teamIds?: string[];
 }
 
-async function fetchTeamUserIds(networkCode: string, teamId: number): Promise<number[]> {
+async function fetchTeamUserIds(networkCode: string, teamId: string): Promise<string[] & { truncated?: boolean }> {
   const result = await soapCall({
     service: "UserTeamAssociationService",
     method: "getUserTeamAssociationsByStatement",
-    bodyXml: `<filterStatement>${statementXml({ where: "teamId = :teamId", limit: MAX_PAGE_SIZE, values: { teamId } })}</filterStatement>`,
+    bodyXml: `<filterStatement>${statementXml({ where: "teamId = :teamId", limit: MAX_PAGE_SIZE, values: { teamId: Number(teamId) } })}</filterStatement>`,
     networkCode,
   });
   const rval = child(result.response, "rval");
-  return children(rval, "results")
-    .map((r) => num(r as Record<string, unknown>, "userId"))
-    .filter((id): id is number => id !== undefined);
+  const ids: string[] & { truncated?: boolean } = children(rval, "results")
+    .map((r) => text(r as Record<string, unknown>, "userId"))
+    .filter((id): id is string => id !== undefined);
+  if (Number(text(rval, "totalResultSetSize") ?? 0) > ids.length) ids.truncated = true; // one SOAP page = 500 rows
+  return ids;
 }
 
-async function fetchTeamsForUsers(networkCode: string, userIds: number[]): Promise<Map<number, number[]>> {
-  const byUser = new Map<number, number[]>();
-  if (userIds.length === 0) return byUser;
-  const idList = userIds.map((id) => Math.floor(id)).join(", ");
+async function fetchTeamsForUsers(networkCode: string, userIds: string[]): Promise<Map<string, string[]> & { truncated?: boolean }> {
+  const byUser: Map<string, string[]> & { truncated?: boolean } = new Map<string, string[]>();
+  const ids = userIds.filter((id) => /^-?\d+$/.test(id));
+  if (ids.length === 0) return byUser;
   const result = await soapCall({
     service: "UserTeamAssociationService",
     method: "getUserTeamAssociationsByStatement",
-    bodyXml: `<filterStatement>${statementXml({ where: `userId IN (${idList})`, limit: MAX_PAGE_SIZE })}</filterStatement>`,
+    bodyXml: `<filterStatement>${statementXml({ where: `userId IN (${ids.join(", ")})`, limit: MAX_PAGE_SIZE })}</filterStatement>`,
     networkCode,
   });
   const rval = child(result.response, "rval");
+  if (Number(text(rval, "totalResultSetSize") ?? 0) > children(rval, "results").length) byUser.truncated = true;
   for (const row of children(rval, "results")) {
-    const userId = num(row as Record<string, unknown>, "userId");
-    const teamId = num(row as Record<string, unknown>, "teamId");
+    const userId = text(row as Record<string, unknown>, "userId");
+    const teamId = text(row as Record<string, unknown>, "teamId");
     if (userId === undefined || teamId === undefined) continue;
-    const list = byUser.get(userId) ?? [];
-    list.push(teamId);
-    byUser.set(userId, list);
+    byUser.set(userId, [...(byUser.get(userId) ?? []), teamId]);
   }
   return byUser;
 }
 
+async function roleNames(networkCode: string): Promise<Map<string, string>> {
+  const { items } = await restListAll<{ name?: string; displayName?: string }>(`networks/${networkCode}/roles`, networkCode, "roles", { maxItems: 500 });
+  return new Map(items.map((r) => [idFromResourceName(r.name) ?? "", r.displayName ?? ""]));
+}
+
+/**
+ * Users by id. users.list (REST and SOAP alike) omits some real users that a
+ * direct GET returns — e.g. Google's own "Google Publisher Support" user, which can make
+ * changes on a network (live 2026-12-06). So: list by id WITHOUT the caller's
+ * filters (so a missing id really is missing from the list, not just filtered),
+ * GET each truly-missing id, then apply `keep` to everything in code. Missing
+ * ids are rare, so the GET fallback needs no cap.
+ */
+export async function fetchUsersByIds(networkCode: string, ids: string[], keep: (u: RestUser) => boolean = () => true): Promise<RestUser[]> {
+  const users = `networks/${networkCode}/users`;
+  const unique = [...new Set(ids.filter((id) => /^-?\d+$/.test(id)))];
+  const out: RestUser[] = [];
+  for (let i = 0; i < unique.length; i += 50) {
+    const chunk = unique.slice(i, i + 50);
+    const { items } = await restListAll<RestUser>(users, networkCode, "users", {
+      filter: inList("name", chunk.map((id) => `${users}/${id}`)),
+      maxItems: chunk.length,
+    });
+    out.push(...items);
+  }
+  const got = new Set(out.map((u) => idFromResourceName(u.name)));
+  for (const id of unique.filter((id) => !got.has(id))) {
+    try {
+      out.push((await restGet(`${users}/${id}`, networkCode)) as RestUser);
+    } catch (error) {
+      // only a definite NOT_FOUND means absent (or id 0 = "system"); a quota/5xx/auth error must not
+      // be reported as "not on this network"
+      if (!(error instanceof GamError && error.shape.type === "NOT_FOUND")) throw error;
+    }
+  }
+  return out.filter(keep);
+}
+
+const ID_SET_MAX = 500;
+
 export const usersTool = defineTool({
   name: "gam_users",
   description:
-    "MODE: read-only. UI: **Admin → Access & authorisation**. List/search the network's users: id, name, email, role, active + service-account flags — " +
-    "and optionally their team memberships (include_teams) or only the members of one team (team_id). " +
-    "OUTPUT: user rows; ids resolve trafficker/salesperson on orders. " +
+    "MODE: read-only. UI: **Admin → Access & authorization**. List/search the network's users: id, name, email, role (id + name), active + service-account flags — " +
+    "and optionally their team memberships (include_teams) or only the members of one team (team_id). Sorted by name. " +
+    "OUTPUT: user rows; ids resolve trafficker/salesperson on orders and proposals. Ids you asked for that did not come back are " +
+    "listed under notReturned, never silently dropped. " +
     "WHEN TO USE: 'who is on team X', resolving trafficker ids→names, finding a colleague's user id.",
   inputSchema: {
     search: z.string().optional().describe("Substring match on user name OR email."),
@@ -124,101 +177,106 @@ export const usersTool = defineTool({
     include_service_accounts: z.boolean().optional().describe("Default true (service accounts are flagged)."),
     include_teams: z.boolean().optional().describe("Attach each user's team ids (one extra lookup)."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
-    offset: z.number().int().min(0).optional(),
-    network_code: z.string().optional(),
+    page_token: z.string().optional().describe("Continue a previous listing."),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
     assertAllowedNetwork(networkCode);
     const limit = (args.limit as number | undefined) ?? 50;
-    const offset = (args.offset as number | undefined) ?? 0;
+    const users = `networks/${networkCode}/users`;
 
-    const conditions: string[] = [];
-    const values: Record<string, string | number | boolean> = {};
-    if (args.search) {
-      conditions.push("(name LIKE :search OR email LIKE :search)");
-      values.search = `%${args.search as string}%`;
-    }
+    // every filter runs SERVER-side, so totals describe exactly what can be paged
+    const search = args.search as string | undefined;
+    const base = and(
+      search ? or(contains("displayName", search), contains("email", search)) : undefined,
+      args.include_inactive ? undefined : cond("active", "=", true),
+      args.include_service_accounts === false ? cond("serviceAccount", "=", false) : undefined,
+    );
+
+    let ids: string[] | undefined = args.user_ids as string[] | undefined;
+    let teamTruncated = false;
     if (args.team_id) {
-      const memberIds = await fetchTeamUserIds(networkCode, Number(args.team_id));
-      if (memberIds.length === 0) {
-        return { networkCode, teamId: args.team_id, items: [], total: 0, offset: 0, truncated: false, note: "team has no members" };
-      }
-      conditions.push(`id IN (${memberIds.map((id) => Math.floor(id)).join(", ")})`);
-    }
-    if (args.user_ids) {
-      conditions.push(`id IN (${(args.user_ids as string[]).map(Number).map(Math.floor).join(", ")})`);
+      const members = await fetchTeamUserIds(networkCode, args.team_id as string);
+      if (members.length === 0) return { networkCode, teamId: args.team_id, ...page([], { limit, total: 0 }), note: "team has no members" };
+      teamTruncated = members.truncated === true;
+      ids = ids ? ids.filter((id) => members.includes(id)) : members;
     }
 
-    const result = await soapCall({
-      service: "UserService",
-      method: "getUsersByStatement",
-      bodyXml: `<filterStatement>${statementXml({
-        where: conditions.join(" AND ") || undefined,
-        orderBy: "name ASC",
-        limit: Math.min(limit + 1, MAX_PAGE_SIZE),
-        offset,
-        values,
-      })}</filterStatement>`,
-      networkCode,
-    });
-    const rval = child(result.response, "rval");
-    const total = num(rval, "totalResultSetSize");
-    let rows: SoapUserRow[] = children(rval, "results").map((u) => {
-      const record = u as Record<string, unknown>;
+    let raw: RestUser[];
+    let envelope: Record<string, unknown>;
+    if (ids) {
+      // id-set mode: resolve the whole set, no cursor
+      const search = (args.search as string | undefined)?.toLowerCase();
+      raw = await fetchUsersByIds(networkCode, ids.slice(0, ID_SET_MAX), (u) =>
+        (args.include_inactive || u.active === true) &&
+        (args.include_service_accounts !== false || u.serviceAccount !== true) &&
+        (!search || `${u.displayName ?? ""} ${u.email ?? ""}`.toLowerCase().includes(search)),
+      );
+      raw.sort((a, b) => (a.displayName ?? "").localeCompare(b.displayName ?? ""));
+      const got = new Set(raw.map((u) => idFromResourceName(u.name)));
+      // team-derived ids count too: an inactive member dropped by the default filter must be named
+      const missing = ids.slice(0, ID_SET_MAX).filter((id) => !got.has(id));
+      const total = raw.length;
+      raw = raw.slice(0, limit);
+      const notes = [
+        ...(ids.length > ID_SET_MAX ? [`team has ${ids.length} members — first ${ID_SET_MAX} resolved`] : []),
+        ...(total > raw.length ? [`showing ${raw.length} of ${total} — raise limit (max 500) for the rest; this mode has no cursor`] : []),
+      ];
+      envelope = {
+        items: raw,
+        total,
+        truncated: total > raw.length,
+        ...(notes.length ? { note: notes.join("; ") } : {}),
+        ...(missing.length
+          ? {
+              notReturned: missing,
+              notReturnedReason: "not on this network, or excluded by the active/service-account filters (include_inactive / include_service_accounts)",
+            }
+          : {}),
+      };
+    } else {
+      const listed = await restListAll<RestUser>(users, networkCode, "users", {
+        filter: base || undefined,
+        orderBy: "displayName",
+        maxItems: limit,
+        pageToken: args.page_token as string | undefined,
+      });
+      raw = listed.items;
+      envelope = {
+        ...page(raw, { limit, total: listed.totalSize, hasMore: !listed.exhausted }),
+        ...(listed.nextPageToken ? { next_page_token: listed.nextPageToken } : {}),
+      };
+    }
+
+    const roles = raw.length ? await roleNames(networkCode) : new Map<string, string>();
+    let rows: UserRow[] = raw.map((u) => {
+      const roleId = idFromResourceName(u.role);
       return {
-        id: num(record, "id"),
-        name: text(record, "name"),
-        email: text(record, "email"),
-        roleId: num(record, "roleId"),
-        roleName: text(record, "roleName"),
-        isActive: text(record, "isActive") === "true",
-        isServiceAccount: text(record, "isServiceAccount") === "true",
+        id: idFromResourceName(u.name),
+        name: u.displayName,
+        email: u.email,
+        roleId,
+        roleName: roleId ? roles.get(roleId) : undefined,
+        isActive: u.active === true,
+        isServiceAccount: u.serviceAccount === true,
       };
     });
-
-    // These filters run CLIENT-side, after GAM has already told us how many
-    // rows MATCHED. Handing that server total to page() alongside a shortened
-    // array makes the gap look like paging: gam_users(user_ids=[3 ids]) returned
-    // total 3 / items 2 / nextOffset 2, and following that cursor yields nothing.
-    // The dropped user owned a preferred deal flighted to 2030 — a real
-    // governance finding, hidden behind what looked like a paging artefact.
-    // A filtered-out row is REPORTED, never silently subtracted.
-    const filteredOut: Array<{ id?: number; name?: string; reason: string }> = [];
-    if (!args.include_inactive) {
-      for (const u of rows.filter((u) => !u.isActive)) {
-        filteredOut.push({ id: u.id, name: u.name, reason: "inactive (pass include_inactive=true to include)" });
-      }
-      rows = rows.filter((u) => u.isActive);
-    }
-    if (args.include_service_accounts === false) {
-      for (const u of rows.filter((u) => u.isServiceAccount)) {
-        filteredOut.push({ id: u.id, name: u.name, reason: "service account (include_service_accounts=false)" });
-      }
-      rows = rows.filter((u) => !u.isServiceAccount);
-    }
-    // the total must describe what the caller can actually page through
-    const filteredTotal = total !== undefined ? Math.max(0, total - filteredOut.length) : undefined;
-
     if (args.include_teams && rows.length > 0) {
-      const teams = await fetchTeamsForUsers(
-        networkCode,
-        rows.map((u) => u.id).filter((id): id is number => id !== undefined),
-      );
+      const teams = await fetchTeamsForUsers(networkCode, rows.map((u) => u.id).filter((id): id is string => id !== undefined));
       rows = rows.map((u) => ({ ...u, teamIds: u.id !== undefined ? (teams.get(u.id) ?? []) : [] }));
+      if (teams.truncated) envelope.teamIdsTruncated = "more than 500 team memberships across these users — some teamIds lists are incomplete (an empty list may not mean 'no teams')";
     }
-
+    if (teamTruncated) envelope.teamMembersTruncated = "team has more than 500 member rows — only the first 500 were resolved";
+    const defaults = [
+      ...(args.include_inactive ? [] : ["include_inactive not set → active users only"]),
+    ];
     return {
       networkCode,
-      ...page(rows, { limit, offset, total: filteredTotal }),
-      ...(filteredOut.length > 0
-        ? {
-            filteredOut,
-            note:
-              `${filteredOut.length} matching user(s) were filtered out client-side and are NOT reachable by paging — ` +
-              `see filteredOut for which and why`,
-          }
-        : {}),
+      ...(args.team_id ? { teamId: args.team_id } : {}),
+      ...envelope,
+      ...(defaults.length ? { defaults_applied: defaults } : {}),
+      items: rows,
     };
   },
 });

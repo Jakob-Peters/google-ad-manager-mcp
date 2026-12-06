@@ -84,9 +84,9 @@ describe("gam_ad_rules", () => {
             startTime: "2021-03-09T19:57:52Z",
             endTimeUnlimited: true,
             frequencyCapBehavior: "TURN_OFF",
-            preroll: {},
-            midrolls: [{}, {}],
-            postroll: {},
+            preroll: { slotBehavior: "ALWAYS_SHOW" },
+            midrolls: [{ slotBehavior: "ALWAYS_SHOW" }, { slotBehavior: "DEFER" }],
+            postroll: { slotBehavior: "NEVER_SHOW" },
           },
         ],
         totalSize: 9,
@@ -97,7 +97,7 @@ describe("gam_ad_rules", () => {
       id: "130001",
       priority: 6,
       endTimeUnlimited: true,
-      breaks: { preroll: true, midrolls: 2, postroll: true },
+      breaks: { preroll: "ALWAYS_SHOW", midrolls: ["ALWAYS_SHOW", "DEFER"], postroll: "NEVER_SHOW" },
     });
     expect(result.items[0]!.endTime).toBeUndefined();
   });

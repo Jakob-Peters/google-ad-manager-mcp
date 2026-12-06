@@ -5,12 +5,8 @@ process.env.GOOGLE_AD_MANAGER_NETWORK_CODE = "1111";
 
 const { forecastAdjustmentsTool, lineItemTemplatesTool } = await import("../../src/tools/forecast-config.js");
 
-function soapResponse(method: string, inner: string): Response {
-  return new Response(
-    `<?xml version="1.0"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><${method}Response xmlns="ns"><rval>${inner}</rval></${method}Response></soap:Body></soap:Envelope>`,
-    { status: 200 },
-  );
-}
+// REST since rev 20261203 (were SOAP AdjustmentService / LineItemTemplateService)
+const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
 describe("gam_forecast_adjustments", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
@@ -18,53 +14,84 @@ describe("gam_forecast_adjustments", () => {
 
   it("lists segments with targeting-dimension presence and adjustment counts", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      soapResponse(
-        "getTrafficForecastSegmentsByStatement",
-        "<totalResultSetSize>1</totalResultSetSize><results><id>45374</id><name>site.example</name>" +
-          "<activeForecastAdjustmentCount>2</activeForecastAdjustmentCount>" +
-          "<creationDateTime><date><year>2021</year><month>5</month><day>18</day></date><hour>12</hour><minute>43</minute><second>43</second><timeZoneId>Europe/Berlin</timeZoneId></creationDateTime>" +
-          "<targeting><geoTargeting><targetedLocations><id>2208</id></targetedLocations></geoTargeting><inventoryTargeting><targetedAdUnits><adUnitId>1</adUnitId></targetedAdUnits></inventoryTargeting></targeting>" +
-          "</results>",
-      ),
+      json({
+        trafficForecastSegments: [
+          {
+            name: "networks/1111/trafficForecastSegments/500101",
+            displayName: "site.example",
+            forecastAdjustmentCount: 2,
+            createTime: "2021-01-01T00:00:00Z",
+            targeting: { geoTargeting: { targetedGeos: ["networks/1111/geoTargets/2840"] }, inventoryTargeting: {} },
+            targetedAdUnits: ["networks/1111/adUnits/1"],
+          },
+        ],
+        totalSize: 1,
+      }),
     );
     const result = (await forecastAdjustmentsTool.handler({})) as { items: Array<Record<string, unknown>>; kind: string };
     expect(result.kind).toBe("segments"); // default
     expect(result.items[0]).toMatchObject({
-      id: 45374,
+      id: "500101",
       name: "site.example",
       activeAdjustmentCount: 2,
-      created: "2021-05-18T12:43:43 Europe/Berlin",
+      created: "2021-01-01T00:00:00Z",
       targetingDimensions: ["geoTargeting", "inventoryTargeting"],
+      targetedAdUnitIds: ["1"],
     });
-    expect(String(vi.mocked(fetch).mock.calls[0]![0])).toContain("AdjustmentService");
+    expect(String(vi.mocked(fetch).mock.calls[0]![0])).toContain("networks/1111/trafficForecastSegments");
   });
 
   it("shapes each volume type and converts the historical multiplier from millipercent", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      soapResponse(
-        "getForecastAdjustmentsByStatement",
-        "<totalResultSetSize>2</totalResultSetSize>" +
-          "<results><id>1</id><name>Daily boost</name><trafficForecastSegmentId>45374</trafficForecastSegmentId>" +
-          "<status>ACTIVE</status><volumeType>DAILY_VOLUME</volumeType>" +
-          "<dateRange><startDate><year>2026</year><month>9</month><day>1</day></startDate><endDate><year>2026</year><month>9</month><day>3</day></endDate></dateRange>" +
-          "<dailyVolumeSettings><adOpportunityCounts>10000</adOpportunityCounts><adOpportunityCounts>20000</adOpportunityCounts></dailyVolumeSettings></results>" +
-          "<results><id>2</id><name>Historic</name><volumeType>HISTORICAL_BASIS_VOLUME</volumeType>" +
-          "<historicalBasisVolumeSettings><useParentTrafficForecastSegmentTargeting>true</useParentTrafficForecastSegmentTargeting>" +
-          "<multiplierMilliPercent>125000</multiplierMilliPercent></historicalBasisVolumeSettings></results>",
-      ),
+      json({
+        forecastAdjustments: [
+          {
+            name: "networks/1111/forecastAdjustments/1",
+            displayName: "Daily boost",
+            trafficForecastSegment: "networks/1111/trafficForecastSegments/500101",
+            status: "ACTIVE",
+            volumeType: "DAILY_VOLUME",
+            dateRange: { startDate: { year: 2026, month: 9, day: 1 }, endDate: { year: 2026, month: 9, day: 3 } },
+            dailyVolumeSettings: { adOpportunityCounts: ["10000", "20000"] },
+          },
+          {
+            name: "networks/1111/forecastAdjustments/2",
+            displayName: "Historic",
+            volumeType: "HISTORICAL_BASIS_VOLUME",
+            historicalBasisVolumeSettings: { useParentTrafficForecastSegmentTargeting: true, multiplierMilliPercent: "125000" },
+          },
+        ],
+      }),
     );
-    const result = (await forecastAdjustmentsTool.handler({ kind: "adjustments", segment_id: "45374" })) as {
+    const result = (await forecastAdjustmentsTool.handler({ kind: "adjustments", segment_id: "500101" })) as {
       items: Array<Record<string, unknown>>;
     };
-    const sent = String((vi.mocked(fetch).mock.calls[0]![1] as RequestInit).body);
-    expect(sent).toContain("trafficForecastSegmentId = :segmentId"); // bound, not interpolated
+    const url = new URL(String(vi.mocked(fetch).mock.calls[0]![0]));
+    expect(url.pathname).toContain("networks/1111/forecastAdjustments");
+    // filter built by the escaping builder, never interpolated
+    expect(url.searchParams.get("filter")).toBe('trafficForecastSegment = "networks/1111/trafficForecastSegments/500101"');
     expect(result.items[0]).toMatchObject({
+      segmentId: "500101",
       status: "ACTIVE",
       volumeType: "DAILY_VOLUME",
       dateRange: { startDate: "2026-09-01", endDate: "2026-09-03" },
       dailyVolume: { days: 2, total: 30000 },
     });
     expect(result.items[1]!.historicalBasis).toMatchObject({ useSegmentTargeting: true, multiplierPercent: 125 });
+  });
+
+  it("an absent multiplier is omitted, never rendered as 0 ('force to zero')", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      json({ forecastAdjustments: [{ name: "x/1", volumeType: "HISTORICAL_BASIS_VOLUME", historicalBasisVolumeSettings: {} }] }),
+    );
+    const result = (await forecastAdjustmentsTool.handler({ kind: "adjustments" })) as { items: Array<Record<string, unknown>> };
+    expect(result.items[0]!.historicalBasis).not.toHaveProperty("multiplierPercent");
+  });
+
+  it("says segment_id was ignored for kind=segments instead of silently dropping it", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(json({ trafficForecastSegments: [] }));
+    const result = (await forecastAdjustmentsTool.handler({ segment_id: "500101" })) as { note?: string };
+    expect(result.note).toContain("segment_id");
   });
 });
 
@@ -74,17 +101,25 @@ describe("gam_line_item_templates", () => {
 
   it("shapes template defaults", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      soapResponse(
-        "getLineItemTemplatesByStatement",
-        "<totalResultSetSize>1</totalResultSetSize><results><id>140001</id><name>Unnamed template</name>" +
-          "<isDefault>true</isDefault><lineItemType>STANDARD</lineItemType><deliveryRateType>EVENLY</deliveryRateType>" +
-          "<roadblockingType>ONE_OR_MORE</roadblockingType><creativeRotationType>OPTIMIZED</creativeRotationType>" +
-          "<enabledForSameAdvertiserException>false</enabledForSameAdvertiserException></results>",
-      ),
+      json({
+        lineItemTemplates: [
+          {
+            name: "networks/1111/lineItemTemplates/140001",
+            displayName: "Unnamed template",
+            defaultTemplate: true,
+            lineItemType: "STANDARD",
+            deliveryRateType: "EVENLY",
+            roadblockingType: "ONE_OR_MORE",
+            creativeRotationType: "OPTIMIZED",
+            sameAdvertiserExceptionEnabled: false,
+          },
+        ],
+        totalSize: 1,
+      }),
     );
     const result = (await lineItemTemplatesTool.handler({})) as { items: Array<Record<string, unknown>> };
     expect(result.items[0]).toMatchObject({
-      id: 140001,
+      id: "140001",
       isDefault: true,
       lineItemType: "STANDARD",
       deliveryRateType: "EVENLY",

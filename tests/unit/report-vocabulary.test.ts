@@ -17,7 +17,8 @@ describe("vocabulary parsing — compatibility out of prose", () => {
 
   it("leaves reportTypes undefined when GAM declares none, rather than guessing", () => {
     const dims = loadVocabulary("dimensions");
-    const undeclared = dims.find((e) => e.name === "LANDING_PAGE_DOMAIN")!;
+    // rev 20261203: LANDING_PAGE_DOMAIN gained a declaration; its deprecated predecessor lost one
+    const undeclared = dims.find((e) => e.name === "ADVERTISER_DOMAIN_NAME")!;
     expect(undeclared.reportTypes).toBeUndefined();
   });
 
@@ -141,6 +142,6 @@ describe("templated dimension families", () => {
     // GAM's own description says it corresponds to "Key-values" in the UI and
     // then leaves the compatibility list EMPTY. Neither is hidden — scoped
     // lists now INCLUDE undeclared entries with a flag.
-    expect(invisible.map((e) => e.name).sort()).toEqual(["KEY_VALUES_SET", "LANDING_PAGE_DOMAIN"]);
+    expect(invisible.map((e) => e.name).sort()).toEqual(["ADVERTISER_DOMAIN_NAME", "KEY_VALUES_SET"]);
   });
 });

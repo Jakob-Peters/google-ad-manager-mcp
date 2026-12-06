@@ -3,13 +3,16 @@ import { soapCall, child, children, num, text, first } from "./client.js";
 import { log } from "../../log.js";
 
 /**
- * ForecastService client — availability forecasts for prospective bookings.
+ * ForecastService client — ONLY for requests carrying device-category targeting,
+ * which the REST forecast silently ignores (see src/gam/rest/forecast.ts, the
+ * primary path). Everything else forecasts over REST. Delete this module once
+ * the REST canary in tests/integration passes.
  *
  * Element order follows catalog/wsdl/ForecastService.md (XSD sequence) exactly.
  * Notably: LineItemSummary → startDateTime(Type), endDateTime, frequencyCaps,
  * lineItemType, costType, creativePlaceholders, primaryGoal — then the LineItem
  * extension's targeting. Inside Targeting: geo → inventory → TECHNOLOGY → custom
- * (v202605 places technologyTargeting BEFORE customTargeting).
+ * (v202605+ places technologyTargeting BEFORE customTargeting).
  *
  * Self-healing: GAM faults naming invalid targeting
  * (stale key-values, untargetable geo, ancestor-conflicting ad units) are parsed,
@@ -165,7 +168,7 @@ function targetingXml(t: ForecastTargetingInput): string {
     parts.push(`<inventoryTargeting>${targetedUnits}${excludedUnits}${placements}</inventoryTargeting>`);
   }
 
-  // 3. technologyTargeting — BEFORE customTargeting in v202605
+  // 3. technologyTargeting — BEFORE customTargeting (v202605+)
   if (t.deviceCategories?.length) {
     const targeted = t.deviceCategories
       .map((c) => DEVICE_CATEGORY_IDS[c])
@@ -415,74 +418,6 @@ export async function getAvailabilityForecast(params: AvailabilityForecastParams
       log.warn("forecast", `self-heal retry ${attempt + 1}: removed ${healing.removed.kind} (${healing.removed.detail})`);
     }
   }
-}
-
-export async function getAvailabilityForecastById(
-  lineItemId: number,
-  networkCode: string,
-  options: { includeContendingLineItems?: boolean; includeTargetingCriteriaBreakdown?: boolean } = {},
-): Promise<AvailabilityForecastResult & { lineItemId?: number; orderId?: number }> {
-  const optionsXml =
-    `<forecastOptions>` +
-    `<includeTargetingCriteriaBreakdown>${options.includeTargetingCriteriaBreakdown ?? false}</includeTargetingCriteriaBreakdown>` +
-    `<includeContendingLineItems>${options.includeContendingLineItems ?? true}</includeContendingLineItems>` +
-    `</forecastOptions>`;
-  const result = await soapCall({
-    service: "ForecastService",
-    method: "getAvailabilityForecastById",
-    bodyXml: `<lineItemId>${Math.floor(lineItemId)}</lineItemId>` + optionsXml,
-    networkCode,
-    queue: "forecast",
-  });
-  const rval = child(result.response, "rval");
-  const parsed = parseForecastRval(rval) as AvailabilityForecastResult & { lineItemId?: number; orderId?: number };
-  parsed.lineItemId = num(rval, "lineItemId");
-  parsed.orderId = num(rval, "orderId");
-  parsed.requestId = result.requestId;
-  return parsed;
-}
-
-export interface LineItemDeliveryForecast {
-  lineItemId?: number;
-  orderId?: number;
-  unitType?: string;
-  predictedDeliveryUnits?: number;
-  deliveredUnits?: number;
-  matchedUnits?: number;
-  /** predicted/matched — how much of the matching inventory this item is expected to win. */
-  predictedShareOfMatched?: number;
-}
-
-export async function getDeliveryForecastByIds(
-  lineItemIds: number[],
-  networkCode: string,
-  ignoredLineItemIds: number[] = [],
-): Promise<{ forecasts: LineItemDeliveryForecast[]; requestId?: string }> {
-  const idsXml = lineItemIds.map((id) => `<lineItemIds>${Math.floor(id)}</lineItemIds>`).join("");
-  const ignoredXml = ignoredLineItemIds.map((id) => `<ignoredLineItemIds>${Math.floor(id)}</ignoredLineItemIds>`).join("");
-  const result = await soapCall({
-    service: "ForecastService",
-    method: "getDeliveryForecastByIds",
-    bodyXml: idsXml + `<forecastOptions>${ignoredXml}</forecastOptions>`,
-    networkCode,
-    queue: "forecast",
-  });
-  const rval = child(result.response, "rval");
-  const forecasts = children(rval, "lineItemDeliveryForecasts").map((f) => {
-    const predicted = num(f as Record<string, unknown>, "predictedDeliveryUnits");
-    const matched = num(f as Record<string, unknown>, "matchedUnits");
-    return {
-      lineItemId: num(f as Record<string, unknown>, "lineItemId"),
-      orderId: num(f as Record<string, unknown>, "orderId"),
-      unitType: text(f as Record<string, unknown>, "unitType"),
-      predictedDeliveryUnits: predicted,
-      deliveredUnits: num(f as Record<string, unknown>, "deliveredUnits"),
-      matchedUnits: matched,
-      predictedShareOfMatched:
-        predicted !== undefined && matched !== undefined && matched > 0 ? Math.round((predicted / matched) * 1000) / 1000 : undefined,
-    };
-  });
-  return { forecasts, requestId: result.requestId };
 }
 
 // ---------- traffic data (getTrafficData) ----------

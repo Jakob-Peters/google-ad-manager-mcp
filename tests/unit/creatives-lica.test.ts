@@ -8,32 +8,51 @@ process.env.GOOGLE_AD_MANAGER_NETWORK_CODE = "1111";
 
 const { lineItemCreativesTool } = await import("../../src/tools/creatives-lica.js");
 
-function soap(method: string, inner: string): string {
-  return `<?xml version="1.0"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><${method}Response xmlns="ns"><rval>${inner}</rval></${method}Response></soap:Body></soap:Envelope>`;
-}
+// REST (rev 20261203): networks/{n}/lineItems/{li}/creatives + networks/{n}/creatives + {lica}:preview
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
-const LICAS = soap(
-  "getLineItemCreativeAssociationsByStatement",
-  "<totalResultSetSize>2</totalResultSetSize>" +
-    "<results><lineItemId>42</lineItemId><creativeId>100</creativeId><status>ACTIVE</status><sizes><width>970</width><height>250</height></sizes></results>" +
-    "<results><lineItemId>42</lineItemId><creativeId>200</creativeId><status>INACTIVE</status></results>",
-);
-const CREATIVES = soap(
-  "getCreativesByStatement",
-  "<totalResultSetSize>2</totalResultSetSize>" +
-    '<results xsi:type="Html5Creative" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><id>100</id><name>Banner A</name><advertiserId>55</advertiserId><size><width>970</width><height>250</height></size><previewUrl>https://preview/100</previewUrl></results>' +
-    '<results xsi:type="ThirdPartyCreative" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><id>200</id><name>Tag B</name><advertiserId>55</advertiserId></results>',
-);
-const PREVIEW = soap("getPreviewUrl", "https://www.example.com?google_preview=abc&#38;lineItemId=42");
+const LICAS = {
+  lineItemCreativeAssociations: [
+    {
+      name: "networks/1111/lineItems/42/creatives/100",
+      creative: "networks/1111/creatives/100",
+      status: "ACTIVE",
+      sizes: [{ width: 970, height: 250, sizeType: "PIXEL" }],
+      stats: { impressionsDelivered: "1000", clicksDelivered: "5", viewableImpressionsDelivered: "600" },
+    },
+    { name: "networks/1111/lineItems/42/creatives/200", creative: "networks/1111/creatives/200", status: "INACTIVE" },
+  ],
+};
+const CREATIVES = {
+  creatives: [
+    {
+      name: "networks/1111/creatives/100",
+      displayName: "Banner A",
+      advertiser: "networks/1111/companies/55",
+      size: { width: 970, height: 250, sizeType: "PIXEL" },
+      previewUrl: "https://preview/100",
+      html5Creative: { destinationUrl: "https://dest" },
+    },
+    { name: "networks/1111/creatives/200", displayName: "Tag B", advertiser: "networks/1111/companies/55", thirdPartyCreative: { snippet: "<x>" } },
+  ],
+};
+
+function route(preview: () => Response) {
+  vi.mocked(fetch).mockImplementation(async (url) => {
+    const u = String(url);
+    if (u.includes(":preview")) return preview();
+    if (u.includes("/lineItems/42/creatives")) return json(LICAS);
+    if (u.includes("/creatives")) return json(CREATIVES);
+    throw new Error(`unexpected ${u}`);
+  });
+}
 
 describe("gam_line_item_creatives", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
   afterEach(() => vi.unstubAllGlobals());
 
-  it("joins LICAs with creative details (type from xsi:type attribute)", async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(new Response(LICAS, { status: 200 }))
-      .mockResolvedValueOnce(new Response(CREATIVES, { status: 200 }));
+  it("joins LICAs with creative details (type from the populated *Creative detail field)", async () => {
+    route(() => json({}));
     const result = (await lineItemCreativesTool.handler({ line_item_id: "42" })) as {
       associationCount: number;
       creatives: Array<Record<string, unknown>>;
@@ -47,37 +66,37 @@ describe("gam_line_item_creatives", () => {
       associationStatus: "ACTIVE",
       sizeOverrides: ["970x250"],
       previewUrl: "https://preview/100",
+      destinationUrl: "https://dest",
+      delivered: { impressions: 1000, clicks: 5, viewableImpressions: 600 },
     });
     expect(result.creatives[1]).toMatchObject({ creativeId: 200, type: "ThirdPartyCreative", associationStatus: "INACTIVE" });
-    // creative lookup used a numeric IN join
-    const creativeQuery = String((vi.mocked(fetch).mock.calls[1]![1] as RequestInit).body);
-    expect(creativeQuery).toContain("id IN (100, 200)");
+    // creative lookup is a name-OR join, not one call per creative
+    const creativeCall = new URL(String(vi.mocked(fetch).mock.calls.map((c) => String(c[0])).find((u) => u.includes("/1111/creatives?"))!)).searchParams.get("filter")!;
+    expect(creativeCall).toContain('name = "networks/1111/creatives/100"');
+    expect(creativeCall).toContain('name = "networks/1111/creatives/200"');
   });
 
   it("fetches preview-on-page only for ACTIVE creatives when a site URL is given", async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(new Response(LICAS, { status: 200 }))
-      .mockResolvedValueOnce(new Response(CREATIVES, { status: 200 }))
-      .mockResolvedValueOnce(new Response(PREVIEW, { status: 200 }));
+    route(() => json({ previews: [{ previewType: "STANDARD", onSitePreviewUrl: "https://www.example.com?google_preview=abc&lineItemId=42" }] }));
     const result = (await lineItemCreativesTool.handler({ line_item_id: "42", preview_site_url: "https://www.example.com" })) as {
       creatives: Array<{ previewOnPage?: string }>;
     };
     expect(result.creatives[0]!.previewOnPage).toContain("google_preview=abc");
     expect(result.creatives[1]!.previewOnPage).toBeUndefined(); // INACTIVE → no preview call
-    expect(vi.mocked(fetch).mock.calls.length).toBe(3); // exactly one preview call
-    const previewBody = String((vi.mocked(fetch).mock.calls[2]![1] as RequestInit).body);
-    expect(previewBody).toContain("<lineItemId>42</lineItemId><creativeId>100</creativeId><siteUrl>https://www.example.com</siteUrl>");
+    const previews = vi.mocked(fetch).mock.calls.filter((c) => String(c[0]).includes(":preview"));
+    expect(previews.length).toBe(1);
+    expect(String(previews[0]![0])).toContain("networks/1111/lineItems/42/creatives/100:preview");
+    expect(JSON.parse(String((previews[0]![1] as RequestInit).body))).toEqual({ siteUrl: "https://www.example.com" });
   });
 
-  it("a failing preview call never fails the listing", async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(new Response(LICAS, { status: 200 }))
-      .mockResolvedValueOnce(new Response(CREATIVES, { status: 200 }))
-      .mockResolvedValueOnce(new Response("boom", { status: 400 }));
+  it("a failing preview call never fails the listing — and is reported", async () => {
+    route(() => new Response("boom", { status: 400 }));
     const result = (await lineItemCreativesTool.handler({ line_item_id: "42", preview_site_url: "https://www.example.com" })) as {
       creatives: Array<{ previewOnPage?: string }>;
+      note?: string;
     };
     expect(result.creatives.length).toBe(2);
     expect(result.creatives[0]!.previewOnPage).toBeUndefined();
+    expect(result.note).toContain("preview-on-page lookup(s) failed");
   });
 });

@@ -5,6 +5,8 @@ import { pqlSelect, type PqlValue } from "../gam/soap/pql.js";
 import { soapCall, child, children, num, text } from "../gam/soap/client.js";
 import { statementXml, MAX_PAGE_SIZE, type BindValue } from "../gam/soap/statement.js";
 import { nearestNames } from "../gam/report-vocabulary.js";
+import { idFromResourceName, restGet } from "../gam/rest/client.js";
+import { fetchUsersByIds } from "./people.js";
 import { defineTool } from "./registry.js";
 
 /**
@@ -135,12 +137,12 @@ export const pqlQueryTool = defineTool({
   name: "gam_pql_query",
   description:
     "MODE: read-only. Run a PQL SELECT against GAM's Publisher Query Language tables (Line_Item incl. its full " +
-    "Targeting column for reverse targeting lookups, Ad_Unit, Placement, Programmatic_Buyer, Audience_Segment, " +
-    "Exchange_Rate, Browser, Device_Category, Mobile_Device, Time_Zone, Child_Publisher, MCM_Earnings, …). " +
+    "Targeting column for reverse targeting lookups, Ad_Unit, User, Geo_Target, Programmatic_Buyer, Audience_Segment, " +
+    "Audience_Segment_Category, Browser, Device_Category, Mobile_Device, Time_Zone, Child_Publisher, MCM_Earnings, Content_Label, Taxonomy_Category, …; use describe=true to check a table). " +
     "Column/table names are identifier-validated; literal VALUES must go in the `values` map (bind variables — " +
     "quotes in `where` are rejected). OUTPUT: columns + row arrays; int64s beyond 2^53 stay strings. " +
     "WHEN TO USE: data the 'find' tools don't expose, e.g. 'which line items target key X' " +
-    "(SELECT Id, Name, Targeting FROM Line_Item WHERE CustomTargeting LIKE …); struct columns like Targeting " +
+    "(SELECT Id, Name, Targeting FROM Line_Item WHERE OrderId = :o, then inspect the returned Targeting JSON for the key id; Line_Item has no CustomTargeting column); struct columns like Targeting " +
     "return as JSON. LIMITS: DateTime columns can't be filtered here (binds are text/number/boolean only); " +
     "for paging beyond one page pass order_by — PQL row order is unstable without it. " +
     "NOT for Change_History — use gam_change_history (it handles that table's special pagination rules).",
@@ -169,8 +171,8 @@ export const pqlQueryTool = defineTool({
       .describe("Bind variables referenced in `where` (LIKE patterns include % here, e.g. '%key=123%')."),
     order_by: z.string().optional().describe("e.g. 'Id ASC'."),
     limit: z.number().int().min(1).max(MAX_PAGE_SIZE).optional().describe("Default 100, max 500."),
-    offset: z.number().int().min(0).optional(),
-    network_code: z.string().optional(),
+    offset: z.number().int().min(0).optional().describe("Rows to skip, from the previous page's nextOffset. Default 0."),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -295,32 +297,21 @@ const DIGITS = /^-?\d+$/;
 
 export async function resolveUserNames(networkCode: string, userIds: string[]): Promise<Map<string, string>> {
   const names = new Map<string, string>();
-  const ids = userIds.filter((id) => DIGITS.test(id));
-  if (ids.length === 0) return names;
-  const result = await soapCall({
-    service: "UserService",
-    method: "getUsersByStatement",
-    bodyXml: `<filterStatement>${statementXml({
-      where: `id IN (${ids.join(", ")})`,
-      limit: MAX_PAGE_SIZE,
-    })}</filterStatement>`,
-    networkCode,
-  });
-  const rval = child(result.response, "rval");
-  for (const u of children(rval, "results")) {
-    const id = num(u, "id");
-    const name = text(u, "name");
-    if (id !== undefined && name) names.set(String(id), name);
+  for (const u of await fetchUsersByIds(networkCode, userIds.filter((id) => DIGITS.test(id)))) {
+    const id = idFromResourceName(u.name);
+    if (id && u.displayName) names.set(id, u.displayName);
   }
   return names;
 }
 
-// entity types whose names resolve via a PQL table with Id + Name columns
+// entity types whose names resolve via a PQL table with Id + Name columns.
+// PQL has no Placement table, so placements resolve over REST instead.
 const ENTITY_NAME_TABLES: Record<string, string> = {
   LINE_ITEM: "Line_Item",
   AD_UNIT: "Ad_Unit",
-  PLACEMENT: "Placement",
+  PLACEMENT: "",
 };
+const MAX_REST_NAME_LOOKUPS = 50;
 
 async function resolveEntityNames(
   networkCode: string,
@@ -330,7 +321,21 @@ async function resolveEntityNames(
   for (const [entityType, idSet] of byType) {
     const table = ENTITY_NAME_TABLES[entityType];
     const ids = [...idSet].filter((id) => DIGITS.test(id));
-    if (!table || ids.length === 0) continue;
+    if (ids.length === 0) continue;
+    if (entityType === "PLACEMENT") {
+      await Promise.all(
+        ids.slice(0, MAX_REST_NAME_LOOKUPS).map(async (id) => {
+          try {
+            const p = (await restGet(`networks/${networkCode}/placements/${id}`, networkCode)) as { displayName?: string };
+            if (p.displayName) names.set(`PLACEMENT:${id}`, p.displayName);
+          } catch {
+            // best-effort, like the PQL lookups below
+          }
+        }),
+      );
+      continue;
+    }
+    if (!table) continue;
     try {
       const { rows } = await pqlSelect({
         selectText: `SELECT Id, Name FROM ${table}`,
@@ -373,7 +378,7 @@ export const changeHistoryTool = defineTool({
       .optional()
       .describe("Pagination: the `nextBeforeId` from the previous page (returns strictly older changes)."),
     limit: z.number().int().min(1).max(MAX_PAGE_SIZE).optional().describe("Default 50, max 500."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -399,6 +404,7 @@ export const changeHistoryTool = defineTool({
       values.entityId = Number(args.entity_id);
     }
     if (args.user_id) {
+      if (!Number.isSafeInteger(Number(args.user_id))) throw new Error("user_id exceeds the safe integer range");
       conditions.push("UserId = :userId");
       values.userId = Number(args.user_id);
     }
@@ -439,7 +445,7 @@ export const changeHistoryTool = defineTool({
     const userIds = [...new Set(changes.map((c) => c.userId).filter((id): id is string => Boolean(id)))];
     const entityIdsByType = new Map<string, Set<string>>();
     for (const c of changes) {
-      if (!c.entityType || !c.entityId || !ENTITY_NAME_TABLES[c.entityType]) continue;
+      if (!c.entityType || !c.entityId || !(c.entityType in ENTITY_NAME_TABLES)) continue;
       const set = entityIdsByType.get(c.entityType) ?? new Set<string>();
       set.add(c.entityId);
       entityIdsByType.set(c.entityType, set);

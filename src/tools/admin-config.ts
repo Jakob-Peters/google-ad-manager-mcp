@@ -6,7 +6,7 @@ import { defineRestListTool } from "./rest-list.js";
 
 /**
  * V2-P1 gam_admin_config — the network's configuration lookups behind one
- * `kind` switch (UI: Admin → Access & authorisation / Global settings, and
+ * `kind` switch (UI: Admin → Access & authorization / Global settings, and
  * Signals → publisher-provided signals), plus gam_suggested_ad_units.
  */
 
@@ -25,6 +25,11 @@ interface RestCustomField {
 interface RestEntitySignalsMapping {
   name?: string;
   entitySignalsMappingId?: string;
+  // current fields are resource names; the *Id ones are deprecated fallbacks
+  taxonomyCategories?: string[];
+  contentBundle?: string;
+  customTargetingValue?: string;
+  audienceSegment?: string;
   taxonomyCategoryIds?: string[];
   contentBundleId?: string;
   customTargetingValueId?: string;
@@ -59,8 +64,8 @@ export const adminConfigTool = defineRestListTool<AdminRaw, Record<string, unkno
   name: "gam_admin_config",
   description:
     "MODE: read-only. Network CONFIGURATION lookups, pick a `kind`: " +
-    "roles (UI **Admin → Access & authorisation** — resolves the roleId on gam_users); " +
-    "custom_fields (the custom-field definitions that decode customFieldValues on orders/line items/companies, " +
+    "roles (UI **Admin → Access & authorization** — resolves the roleId on gam_users); " +
+    "custom_fields (the custom-field definitions that decode customFieldValues on line items, orders, creatives, proposals and proposal line items, " +
     "with their data type and dropdown options); " +
     "signal_mappings (UI **Signals → publisher-provided signals** — which taxonomy categories are mapped to a " +
     "content bundle, key-value or audience segment); " +
@@ -72,7 +77,7 @@ export const adminConfigTool = defineRestListTool<AdminRaw, Record<string, unkno
   inputSchema: {
     kind: z.enum(Object.keys(ADMIN_KINDS) as [AdminKind, ...AdminKind[]]).describe("Which configuration catalog to list."),
     search: z.string().optional().describe("Substring match on the display name (not supported for signal_mappings)."),
-    status: z.string().optional().describe("Exact status filter where the resource has one (roles, custom_fields, targeting_presets)."),
+    status: z.string().optional().describe("ACTIVE or INACTIVE. Applies to roles, custom_fields and targeting_presets only."),
   },
   defaultLimit: 100,
   resource: (ctx) => ADMIN_KINDS[ctx.args.kind as AdminKind],
@@ -104,15 +109,20 @@ export const adminConfigTool = defineRestListTool<AdminRaw, Record<string, unkno
           status: raw.status,
           options: (raw.options ?? []).map((o) => ({ id: o.customFieldOptionId, name: o.displayName })),
         };
-      case "signal_mappings":
+      case "signal_mappings": {
+        const ref = (current?: string, legacy?: string) => (current ? idFromResourceName(current) : legacy);
+        const contentBundleId = ref(raw.contentBundle, raw.contentBundleId);
+        const customTargetingValueId = ref(raw.customTargetingValue, raw.customTargetingValueId);
+        const audienceSegmentId = ref(raw.audienceSegment, raw.audienceSegmentId);
         return {
-          id: raw.entitySignalsMappingId ?? id,
-          taxonomyCategoryIds: raw.taxonomyCategoryIds ?? [],
+          id,
+          taxonomyCategoryIds: raw.taxonomyCategories?.map(idFromResourceName) ?? raw.taxonomyCategoryIds ?? [],
           // exactly one of these identifies the mapped entity
-          ...(raw.contentBundleId ? { contentBundleId: raw.contentBundleId } : {}),
-          ...(raw.customTargetingValueId ? { customTargetingValueId: raw.customTargetingValueId } : {}),
-          ...(raw.audienceSegmentId ? { audienceSegmentId: raw.audienceSegmentId } : {}),
+          ...(contentBundleId ? { contentBundleId } : {}),
+          ...(customTargetingValueId ? { customTargetingValueId } : {}),
+          ...(audienceSegmentId ? { audienceSegmentId } : {}),
         };
+      }
       case "viewability_providers":
         return {
           id,

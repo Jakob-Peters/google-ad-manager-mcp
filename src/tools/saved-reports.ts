@@ -39,14 +39,18 @@ export const savedReportsTool = defineTool({
     "WHEN TO USE: running the team's curated UI report templates; discovering what saved reports exist. " +
     "For ad-hoc dimension/metric combinations use gam_run_report.",
   inputSchema: {
-    report_id: z.string().regex(/^\d+$/).optional().describe("RUN this saved report (id from the list, or the UI URL)."),
+    report_id: z.string().regex(/^\d+$/).optional().describe("RUN this saved report: the numeric report id (from the list, or the number in the report's UI URL)."),
     search: z.string().optional().describe("List mode: substring match on report name."),
     visibility: z.enum(["VISIBLE", "HIDDEN", "ALL"]).optional().describe("List mode: default VISIBLE (UI-shared reports)."),
     max_rows: z.number().int().min(1).max(10_000).optional().describe("Run mode: row cap (default 200)."),
     timeout_seconds: z.number().int().min(10).max(600).optional().describe("Run mode: poll timeout (default 180s)."),
+    flagged_only: z
+      .boolean()
+      .optional()
+      .describe("Run mode: return only rows where one of the report's saved flags fired (FLAGS_TRIGGERED non-empty)."),
     limit: z.number().int().min(1).max(500).optional().describe("List mode: default 50."),
-    page_token: z.string().optional(),
-    network_code: z.string().optional(),
+    page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();

@@ -28,7 +28,7 @@ interface RestNetwork {
 export const networkInfoTool = defineTool({
   name: "gam_network_info",
   description:
-    "MODE: read-only. UI: **Inventory → Network settings**. Returns Google Ad Manager network ground truth: network code, display name, timezone, " +
+    "MODE: read-only. UI: **Admin → Global settings → Network settings**. Returns Google Ad Manager network ground truth: network code, display name, timezone, " +
     "currency, root ad unit id (used as forecast fallback), test-network flag — plus this server's configuration " +
     "echo (API versions, rate limits, credential status). WHEN TO USE: at the start of a session to ground " +
     "timezone/currency for all numbers, or to verify connectivity.",

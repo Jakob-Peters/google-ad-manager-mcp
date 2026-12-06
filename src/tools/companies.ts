@@ -67,7 +67,7 @@ export const companiesTool = defineTool({
   name: "gam_companies",
   description:
     "MODE: read-only. UI: **Admin → Companies**. List/search the network's companies. kind=companies (default) " +
-    "id, name, type, CREDIT STATUS (ACTIVE/ON_HOLD/STOP/BLOCKED — ON_HOLD/STOP/BLOCKED affect serving/booking), " +
+    "id, name, type, CREDIT STATUS (ACTIVE; INACTIVE/ON_HOLD/STOP block activating new line items; BLOCKED stops all serving immediately), " +
     "email/phone, external ids, teams. include_contacts joins each company's contact people (one extra call). " +
     "OUTPUT: company rows — ids resolve the advertiser on orders (gam_find_orders advertiser_id). " +
     "kind=third_party lists ad-technology/third-party companies (vendor type + status); kind=rich_media lists " +
@@ -78,12 +78,12 @@ export const companiesTool = defineTool({
     kind: z.enum(["companies", "third_party", "rich_media"]).optional().describe("Default companies."),
     search: z.string().optional().describe("Substring match on company name."),
     type: z.enum(COMPANY_TYPES).optional().describe("kind=companies only."),
-    credit_status: z.enum(CREDIT_STATUSES).optional(),
+    credit_status: z.enum(CREDIT_STATUSES).optional().describe("Only companies with this credit status: ACTIVE (can serve); INACTIVE, ON_HOLD, STOP (new line items cannot be activated, running ones continue); BLOCKED (all line items stop serving at once)."),
     company_ids: z.array(z.string().regex(/^\d+$/)).max(50).optional().describe("Fetch specific companies by id."),
     include_contacts: z.boolean().optional().describe("Join contact people per company (default false; first 50 companies)."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
-    page_token: z.string().optional(),
-    network_code: z.string().optional(),
+    page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -114,11 +114,13 @@ export const companiesTool = defineTool({
             }
           : { id: idFromResourceName(c.name), name: c.displayName, type: c.type, status: c.status },
       );
+      const ignored = ["company_ids", "type", "credit_status", "include_contacts"].filter((k) => args[k] !== undefined);
       return {
         networkCode,
         kind,
         ...page(rows, { limit, total: totalSize, hasMore: !exhausted }),
         ...(nextPageToken ? { next_page_token: nextPageToken } : {}),
+        ...(ignored.length ? { note: `kind=${kind} supports only search — ${ignored.join(", ")} was IGNORED, results are unfiltered by it` } : {}),
       };
     }
 

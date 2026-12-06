@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
  * REST discovery revision, written by scripts/pin-discovery.ts).
  */
 
-export const GAM_SOAP_API_VERSION = process.env.GAM_API_VERSION?.trim() || "v202605";
+export const GAM_SOAP_API_VERSION = process.env.GAM_API_VERSION?.trim() || "v202608";
 export const GAM_SOAP_ENDPOINT_BASE = "https://ads.google.com/apis/ads/publisher";
 export const GAM_SOAP_NAMESPACE = `https://www.google.com/apis/ads/publisher/${GAM_SOAP_API_VERSION}`;
 export const GAM_REST_BASE = "https://admanager.googleapis.com/v1";

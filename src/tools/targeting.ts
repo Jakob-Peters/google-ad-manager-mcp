@@ -2,7 +2,7 @@ import { z } from "zod";
 import { assertAllowedNetwork, getNetworkCode } from "../config.js";
 import { restListAll, idFromResourceName } from "../gam/rest/client.js";
 import { contains, and, cond, or } from "../gam/rest/filter.js";
-import { page } from "../gam/shape.js";
+import { page, toNum } from "../gam/shape.js";
 import { defineTool } from "./registry.js";
 
 /**
@@ -42,6 +42,9 @@ interface RestAudienceSegment {
   idfaSize?: string;
   adIdSize?: string;
   ppidSize?: string;
+  audienceSegmentCategories?: string[];
+  /** deprecated predecessor of audienceSegmentCategories — still read as a fallback */
+  categoryIds?: string[];
 }
 
 export const targetingKeysTool = defineTool({
@@ -52,14 +55,14 @@ export const targetingKeysTool = defineTool({
     "ON = usable via the KEY_VALUES_NAME dimension; CUSTOM_DIMENSION = usable as its OWN report dimension " +
     "(CUSTOM_DIMENSION_<N>_VALUE, passing this key id to gam_run_report custom_dimension_key_ids); OFF = not in " +
     "reports at all. `reportableVia` spells out which. " +
-    "value-level reporting. OUTPUT: key rows; ids feed gam_targeting_values, forecast custom_targeting, and " +
+    "OUTPUT: key rows; ids feed gam_targeting_values, forecast custom_targeting, and " +
     "key-value reporting. WHEN TO USE: resolving a key name/code to its id; checking which keys are reportable.",
   inputSchema: {
     search: z.string().optional().describe("Substring match on code (adTagName) or display name."),
-    status: z.enum(["ACTIVE", "INACTIVE"]).optional(),
+    status: z.enum(["ACTIVE", "INACTIVE"]).optional().describe("Only this status. Default: all."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
     page_token: z.string().optional().describe("Continue a previous listing."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -112,7 +115,7 @@ export const targetingValuesTool = defineTool({
     search: z.string().optional().describe("Substring match on value code (adTagName) or display name."),
     limit: z.number().int().min(1).max(1000).optional().describe("Default 50."),
     page_token: z.string().optional().describe("Continue a previous listing."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -150,24 +153,26 @@ export const audienceSegmentsTool = defineTool({
   name: "gam_audience_segments",
   description:
     "MODE: read-only. UI: **Signals → Audience**. List/search audience segments: id, name, status, segmentType (FIRST_PARTY/THIRD_PARTY), " +
-    "data provider, and sizes (total/mobileWeb/idfa/adId/ppid). OUTPUT: segment rows; ids (8+ digits) feed " +
-    "forecast audience_segment_ids. WHEN TO USE: resolving segment names→ids before audience-targeted forecasts — " +
-    "never guess segment ids.",
+    "data provider, and sizes (total/mobileWeb/idfa/adId/ppid). OUTPUT: segment rows; ids (usually numeric; directly or globally licensed third-party segments end in ~direct / ~global) feed " +
+    "forecast audience_segment_ids, plus the segment's category ids. kind=categories lists the audience-segment CATEGORY " +
+    "tree (id, name, parent id) to resolve those ids. WHEN TO USE: resolving segment names→ids before audience-targeted " +
+    "forecasts — never guess segment ids; browsing segments by category.",
   inputSchema: {
+    kind: z.enum(["segments", "categories"]).optional().describe("Default segments. categories ignores status/segment_type."),
     search: z.string().optional().describe("Substring match on segment display name."),
     // filters must accept every value the field can HOLD, or a value the tool
     // emits cannot be fed back into the tool that emitted it (G6)
     status: z
       .enum(["ACTIVE", "INACTIVE", "UNUSED"])
       .optional()
-      .describe("UNUSED = defined but not referenced by any line item — the value to ask for when auditing dead segments."),
+      .describe("ACTIVE = available for targeting; INACTIVE = not available for targeting; UNUSED = deactivated by Google because it was unused."),
     segment_type: z
       .enum(["FIRST_PARTY", "THIRD_PARTY", "SHARED"])
       .optional()
       .describe("SHARED = shared into this network by another network."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
     page_token: z.string().optional().describe("Continue a previous listing."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -176,6 +181,26 @@ export const audienceSegmentsTool = defineTool({
     const status = args.status as string | undefined;
     const segmentType = args.segment_type as string | undefined;
     const limit = (args.limit as number | undefined) ?? 50;
+
+    if (args.kind === "categories") {
+      const listed = await restListAll<{ name?: string; displayName?: string; parent?: string }>(
+        `networks/${networkCode}/audienceSegmentCategories`,
+        networkCode,
+        "audienceSegmentCategories",
+        { filter: search ? contains("displayName", search) : undefined, maxItems: limit, pageToken: args.page_token as string | undefined },
+      );
+      const ignored = [status ? "status" : undefined, segmentType ? "segment_type" : undefined].filter(Boolean);
+      return {
+        networkCode,
+        kind: "categories",
+        ...page(
+          listed.items.map((c) => ({ id: idFromResourceName(c.name), name: c.displayName, parentId: idFromResourceName(c.parent) })),
+          { limit, total: listed.totalSize, hasMore: !listed.exhausted },
+        ),
+        ...(listed.nextPageToken ? { next_page_token: listed.nextPageToken } : {}),
+        ...(ignored.length ? { note: `kind=categories does not support ${ignored.join(", ")} — the input was IGNORED` } : {}),
+      };
+    }
 
     const filter = and(
       search ? contains("displayName", search) : undefined,
@@ -195,12 +220,17 @@ export const audienceSegmentsTool = defineTool({
       type: s.segmentType,
       provider: s.dataProviderDisplayName,
       sizes: {
-        total: Number(s.size ?? 0),
-        mobileWeb: Number(s.mobileWebSize ?? 0),
-        idfa: Number(s.idfaSize ?? 0),
-        adId: Number(s.adIdSize ?? 0),
-        ppid: Number(s.ppidSize ?? 0),
+        total: toNum(s.size),
+        mobileWeb: toNum(s.mobileWebSize),
+        idfa: toNum(s.idfaSize),
+        adId: toNum(s.adIdSize),
+        ppid: toNum(s.ppidSize),
       },
+      ...(s.audienceSegmentCategories?.length
+        ? { categoryIds: s.audienceSegmentCategories.map(idFromResourceName) }
+        : s.categoryIds?.length
+          ? { categoryIds: s.categoryIds }
+          : {}),
     }));
     return { networkCode, ...page(rows, { limit, total: totalSize, hasMore: !exhausted }), ...(nextPageToken ? { next_page_token: nextPageToken } : {}) };
   },

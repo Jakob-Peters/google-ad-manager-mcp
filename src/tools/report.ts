@@ -48,7 +48,7 @@ const PRESETS: Record<string, { description: string; dimensions: string[]; metri
   },
   ad_unit_fill_rate: {
     // *_ALL_LEVEL dims = full hierarchy path — bare AD_UNIT_NAME collapses identically
-    // named units across publishers (140 rows instead of 2,513 in testing)
+    // named units across publishers (a fraction of the real row count in testing)
     description: "Ad unit (full hierarchy path) × date: fill rate + ad requests",
     dimensions: ["DATE", "AD_UNIT_NAME_ALL_LEVEL", "AD_UNIT_ID_ALL_LEVEL"],
     metrics: ["FILL_RATE", "AD_REQUESTS"],
@@ -83,7 +83,7 @@ export const runReportTool = defineTool({
     "creative_custom_field_ids, cms_metadata_key_ids, ekv_dimension_key_ids — at index N. " +
     "gam_report_metadata names which array and slot each dimension reads; gam_targeting_keys gives the id. " +
     "FILTERS: `where` narrows by DIMENSION value and is applied BY GAM, server-side — use it to make a report small " +
-    "(e.g. where=[{dimension:\"ORDER_ID\",values:[\"1234567890\"]}] took 5,152 rows to 2). " +
+    "(e.g. where=[{dimension:\"ORDER_ID\",values:[\"1234567890\"]}] took thousands of rows to 2). " +
     "`having` narrows by METRIC value but is applied CLIENT-SIDE to the rows fetched, because GAM accepts metric " +
     "filters and then ignores them — so a `having` result is only complete when every row was fetched; the response " +
     "reports havingScannedRows/havingMatchedRows and flags havingIncomplete when it was not. Narrow with `where` " +
@@ -98,7 +98,7 @@ export const runReportTool = defineTool({
       .describe("Report type. Default HISTORICAL (delivery/revenue). AD_SPEED = page/creative latency. Each type has its OWN compatible dimensions and metrics — a HISTORICAL metric in an AD_SPEED report is rejected."),
     dimensions: z.array(z.string()).max(10).optional().describe("Exact Dimension enum names (gam_report_metadata)."),
     metrics: z.array(z.string()).optional().describe("Exact Metric enum names (gam_report_metadata)."),
-    date_range_relative: z.string().optional().describe("Relative date range enum, e.g. YESTERDAY, LAST_7_DAYS, LAST_MONTH."),
+    date_range_relative: z.string().optional().describe("Relative date range enum, e.g. YESTERDAY, LAST_7_DAYS, LAST_MONTH (gam_report_metadata kind=date_ranges). PREVIOUS_PERIOD and SAME_PERIOD_PREVIOUS_YEAR are comparison-only and not valid here."),
     start_date: z.string().optional().describe("Fixed range start, YYYY-MM-DD (with end_date)."),
     end_date: z.string().optional().describe("Fixed range end, YYYY-MM-DD, inclusive."),
     where: z
@@ -141,7 +141,7 @@ export const runReportTool = defineTool({
     currency_code: z.string().optional().describe("Override the report currency (default: network currency)."),
     max_rows: z.number().int().min(1).max(10_000).optional().describe("Row cap (default 200). totalRowCount always reported."),
     timeout_seconds: z.number().int().min(10).max(600).optional().describe("Poll timeout (default 180s)."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -241,17 +241,23 @@ export const runReportTool = defineTool({
         ? { filtersApplied: describedAs, filterLogic: args.match_any ? "ANY (OR)" : "ALL (AND)" }
         : {}),
       ...table,
-      ...(ecpmCaveat ? { valueNotes: [...(table.valueNotes ?? []), ecpmCaveat] } : {}),
       ...(having.length > 0
         ? {
             rows: havingResult.rows,
             havingScannedRows: havingResult.scanned,
             havingMatchedRows: havingResult.matched,
-            ...(havingResult.partial
-              ? { havingIncomplete: true, valueNotes: [...(table.valueNotes ?? []), havingResult.partial] }
-              : {}),
+            ...(havingResult.partial ? { havingIncomplete: true } : {}),
           }
         : {}),
+      // ONE assignment — two spreads of valueNotes silently dropped the eCPM caveat when HAVING was partial
+      ...(() => {
+        const notes = [
+          ...(table.valueNotes ?? []),
+          ...(ecpmCaveat ? [ecpmCaveat] : []),
+          ...(having.length > 0 && havingResult.partial ? [havingResult.partial] : []),
+        ];
+        return notes.length ? { valueNotes: notes } : {};
+      })(),
     };
   },
 });

@@ -76,7 +76,7 @@ export const getAdUnitTool = defineTool({
   inputSchema: {
     ad_unit_id: z.string().regex(/^\d+$/).describe("The GAM ad unit id (gam_ad_unit_tree to find it)."),
     include_placements: z.boolean().optional().describe("Also reverse-look-up containing placements (default true, one extra call)."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -142,11 +142,11 @@ export const findPlacementsTool = defineTool({
     "checking which units a placement bundles. Reverse direction (unit → placements) lives on gam_get_ad_unit.",
   inputSchema: {
     search: z.string().optional().describe("Substring match on placement name."),
-    status: z.enum(["ACTIVE", "INACTIVE", "ARCHIVED"]).optional(),
+    status: z.enum(["ACTIVE", "INACTIVE", "ARCHIVED"]).optional().describe("Only this status. Default: all."),
     include_ad_unit_ids: z.boolean().optional().describe("Include each placement's ad unit ids (default true; capped at 100 per placement)."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
-    page_token: z.string().optional(),
-    network_code: z.string().optional(),
+    page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -196,7 +196,7 @@ export const adUnitSizesTool = defineTool({
   inputSchema: {
     environment: z.enum(["BROWSER", "VIDEO_PLAYER"]).optional().describe("Only sizes for this environment."),
     limit: z.number().int().min(1).max(1000).optional().describe("Default 200."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();

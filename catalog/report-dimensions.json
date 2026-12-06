@@ -16,10 +16,6 @@
   "description": "Advertiser credit status localized name Corresponds to \"Advertiser credit status\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `FUTURE_SELL_THROUGH`, `REACH`, `AD_SPEED` Data format: `STRING`"
  },
  {
-  "name": "ADVERTISER_DOMAIN_NAME",
-  "description": "The domain name of the advertiser. Corresponds to \"Landing page domain\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `REACH` Data format: `STRING`"
- },
- {
   "name": "ADVERTISER_EXTERNAL_ID",
   "description": "The ID used in an external system for advertiser identification Corresponds to \"Advertiser external ID\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `REACH` Data format: `STRING`"
  },
@@ -86,6 +82,38 @@
  {
   "name": "AD_LOCATION_NAME",
   "description": "Shows a localized string describing whether a given piece of publisher inventory was above (ATF) or below the fold (BTF) of a page. Corresponds to \"Ad location\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "AD_PRODUCT_ADD_ON_ID",
+  "description": "The ID of an ad product add-on. Corresponds to \"Ad product add-on ID\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `IDENTIFIER`"
+ },
+ {
+  "name": "AD_PRODUCT_ADD_ON_ID_ALL",
+  "description": "The list of IDs of ad product add-ons. Corresponds to \"Ad product add-on ID (all)\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `IDENTIFIER_LIST`"
+ },
+ {
+  "name": "AD_PRODUCT_ADD_ON_NAME",
+  "description": "The name of an ad product add-on. Corresponds to \"Ad product add-on\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "AD_PRODUCT_ADD_ON_NAME_ALL",
+  "description": "The list of names of ad product add-ons. Corresponds to \"Ad product add-on (all)\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING_LIST`"
+ },
+ {
+  "name": "AD_PRODUCT_ID",
+  "description": "The ID of an ad product. Corresponds to \"Ad product ID\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `IDENTIFIER`"
+ },
+ {
+  "name": "AD_PRODUCT_NAME",
+  "description": "The name of an ad product. Corresponds to \"Ad product\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "AD_PRODUCT_RATE_CARD_ID",
+  "description": "The ID of an ad product rate card. Corresponds to \"Ad product rate card ID\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `IDENTIFIER`"
+ },
+ {
+  "name": "AD_PRODUCT_RATE_CARD_NAME",
+  "description": "The name of an ad product rate card. Corresponds to \"Ad product rate card\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
  },
  {
   "name": "AD_REQUEST_SIZES",
@@ -500,6 +528,10 @@
   "description": "The encrypted version of BIDDER_ID. Corresponds to \"Bidder encrypted ID\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `REVENUE_VERIFICATION`, `ADS_TRAFFIC_NAVIGATOR` Data format: `STRING`"
  },
  {
+  "name": "BIDDER_ID",
+  "description": "Represents a single Bidder integration, like Open Bidding, SDK Bidding, or Authorized Buying. Corresponds to \"Bidder ID\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL`, `REVENUE_VERIFICATION`, `ADS_TRAFFIC_NAVIGATOR` Data format: `IDENTIFIER`"
+ },
+ {
   "name": "BIDDER_NAME",
   "description": "The name of the bidder. Corresponds to \"Bidder\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `REVENUE_VERIFICATION`, `ADS_TRAFFIC_NAVIGATOR` Data format: `STRING`"
  },
@@ -713,7 +745,7 @@
  },
  {
   "name": "CREATIVE_SSL_COMPLIANCE_OVERRIDE",
-  "description": "Whether the creative has an SSL compliance override, and how the override has been set. Corresponds to \"Creative SSL compliance override value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM`"
+  "description": "Whether the creative has an SSL compliance override, and how the override has been set. Corresponds to \"Creative SSL compliance override value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM` Values: CreativeSslOverride"
  },
  {
   "name": "CREATIVE_SSL_COMPLIANCE_OVERRIDE_NAME",
@@ -721,7 +753,7 @@
  },
  {
   "name": "CREATIVE_SSL_SCAN_RESULT",
-  "description": "The result of an Ad Manager scan of the creative. Corresponds to \"Creative SSL scan result value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM`"
+  "description": "The result of an Ad Manager scan of the creative. Corresponds to \"Creative SSL scan result value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM` Values: CreativeSslScanResult"
  },
  {
   "name": "CREATIVE_SSL_SCAN_RESULT_NAME",
@@ -865,15 +897,15 @@
  },
  {
   "name": "DEVICE",
-  "description": "The device on which an ad was served. Corresponds to \"Device value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM`"
+  "description": "Deprecated: Use `DEVICE_MANUFACTURER_ID` and `DEVICE_MODEL_ID` instead. The device on which an ad was served. Corresponds to \"Device value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM`"
  },
  {
   "name": "DEVICE_CATEGORY",
-  "description": "The device category to which an ad is being targeted. Corresponds to \"Device category value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL`, `PRIVACY_AND_MESSAGING`, `AD_SPEED`, `REAL_TIME_VIDEO`, `OFF_PROPERTY_CAMPAIGNS`, `ON_PLATFORM_MULTICALL` Data format: `ENUM`"
+  "description": "The device category to which an ad is being targeted. Corresponds to \"Device category value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL`, `PRIVACY_AND_MESSAGING`, `AD_SPEED`, `REAL_TIME_VIDEO`, `OFF_PROPERTY_CAMPAIGNS`, `ON_PLATFORM_MULTICALL`, `YOUTUBE_CONSOLIDATED` Data format: `ENUM`"
  },
  {
   "name": "DEVICE_CATEGORY_NAME",
-  "description": "The name of the category of device (smartphone, feature phone, tablet, or desktop) to which an ad is being targeted. Corresponds to \"Device category\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `PRIVACY_AND_MESSAGING`, `AD_SPEED`, `REAL_TIME_VIDEO`, `OFF_PROPERTY_CAMPAIGNS`, `ON_PLATFORM_MULTICALL` Data format: `STRING`"
+  "description": "The name of the category of device (smartphone, feature phone, tablet, or desktop) to which an ad is being targeted. Corresponds to \"Device category\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `PRIVACY_AND_MESSAGING`, `AD_SPEED`, `REAL_TIME_VIDEO`, `OFF_PROPERTY_CAMPAIGNS`, `ON_PLATFORM_MULTICALL`, `YOUTUBE_CONSOLIDATED` Data format: `STRING`"
  },
  {
   "name": "DEVICE_MANUFACTURER_ID",
@@ -893,7 +925,7 @@
  },
  {
   "name": "DEVICE_NAME",
-  "description": "The localized name of the device on which an ad was served. Corresponds to \"Device\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+  "description": "Deprecated: Use `DEVICE_MANUFACTURER_NAME` and `DEVICE_MODEL_NAME` instead. The localized name of the device on which an ad was served. Corresponds to \"Device\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
  },
  {
   "name": "DSP_SEAT_ID",
@@ -1001,11 +1033,11 @@
  },
  {
   "name": "IMPRESSION_COUNTING_METHOD",
-  "description": "Impression Counting Method ENUM. Corresponds to \"Impression counting method value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM`"
+  "description": "Deprecated: No longer supported. Impression Counting Method ENUM. Corresponds to \"Impression counting method value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM`"
  },
  {
   "name": "IMPRESSION_COUNTING_METHOD_NAME",
-  "description": "Localized impression counting method name. Corresponds to \"Impression counting method\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+  "description": "Deprecated: No longer supported. Localized impression counting method name. Corresponds to \"Impression counting method\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
  },
  {
   "name": "INTERACTION_TYPE",
@@ -1101,7 +1133,7 @@
  },
  {
   "name": "LANDING_PAGE_DOMAIN",
-  "description": "The landing page domain name of the advertiser. This will eventually replace ADVERTISER_DOMAIN_NAME."
+  "description": "The landing page domain name of the advertiser. Corresponds to \"Landing page domain\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `REACH` Data format: `STRING`"
  },
  {
   "name": "LINE_ITEM_AGENCY",
@@ -1328,6 +1360,18 @@
   "description": "Line item type ENUM value. Corresponds to \"Line item type value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL`, `FUTURE_SELL_THROUGH`, `REACH`, `AD_SPEED`, `REAL_TIME_VIDEO` Data format: `ENUM` Values: LineItemType"
  },
  {
+  "name": "LINE_ITEM_TYPE_EXTENDED",
+  "description": "Expanded line item type ENUM value in the Ads traffic navigator report. Corresponds to \"Expanded line item type value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `ADS_TRAFFIC_NAVIGATOR` Data format: `ENUM`"
+ },
+ {
+  "name": "LINE_ITEM_TYPE_EXTENDED_ALL",
+  "description": "List of expanded line item types considered at auction in the Ads traffic navigator report. Corresponds to \"Expanded line item type (all)\" in the Ad Manager UI. Compatible with the following report types: `ADS_TRAFFIC_NAVIGATOR` Data format: `STRING_LIST`"
+ },
+ {
+  "name": "LINE_ITEM_TYPE_EXTENDED_NAME",
+  "description": "Localized expanded line item type name in the Ads traffic navigator report. Corresponds to \"Expanded line item type\" in the Ad Manager UI. Compatible with the following report types: `ADS_TRAFFIC_NAVIGATOR` Data format: `STRING`"
+ },
+ {
   "name": "LINE_ITEM_TYPE_NAME",
   "description": "Localized line item type name. Corresponds to \"Line item type\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `FUTURE_SELL_THROUGH`, `REACH`, `AD_SPEED`, `REAL_TIME_VIDEO` Data format: `STRING`"
  },
@@ -1437,7 +1481,7 @@
  },
  {
   "name": "MONTH_YEAR",
-  "description": "Breaks down reporting data by month and year. Corresponds to \"Month and year\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `FUTURE_SELL_THROUGH`, `REACH`, `PRIVACY_AND_MESSAGING`, `REVENUE_VERIFICATION`, `PARTNER_FINANCE`, `YOUTUBE_CONSOLIDATED`, `OFF_PROPERTY_CAMPAIGNS`, `ADS_TRAFFIC_NAVIGATOR` Data format: `INTEGER`"
+  "description": "Breaks down reporting data by month and year. In FetchReportResultRows, this is a 0-indexed integer counting the number of months since January 1900. For example, 1200 represents January 2000 and 1520 represents September 2026. Corresponds to \"Month and year\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `FUTURE_SELL_THROUGH`, `REACH`, `PRIVACY_AND_MESSAGING`, `REVENUE_VERIFICATION`, `PARTNER_FINANCE`, `YOUTUBE_CONSOLIDATED`, `OFF_PROPERTY_CAMPAIGNS`, `ADS_TRAFFIC_NAVIGATOR` Data format: `INTEGER`"
  },
  {
   "name": "NATIVE_AD_FORMAT_ID",
@@ -1486,6 +1530,14 @@
  {
   "name": "NIELSEN_SITE_URL",
   "description": "Site URL of Nielsen Digital Ad Ratings data. Corresponds to \"Nielsen Site URL\" in the Ad Manager UI. Compatible with the following report types: `REACH` Data format: `STRING`"
+ },
+ {
+  "name": "NON_GUARANTEED_DEAL_PRIORITY_TIER",
+  "description": "Deal priority tier for non-guaranteed deals. Corresponds to \"Non-guaranteed deal priority tier\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM` Values: DealPriorityTier"
+ },
+ {
+  "name": "NON_GUARANTEED_DEAL_PRIORITY_TIER_NAME",
+  "description": "The localized name of the deal priority tier for non-guaranteed deals. Corresponds to \"Non-guaranteed deal priority tier (Name)\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
  },
  {
   "name": "NO_FILL_REASON_CATEGORY_NAME",
@@ -1660,6 +1712,14 @@
   "description": "The name of a partner in a partner management assignment. Corresponds to \"Partner management partner\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `PARTNER_FINANCE` Data format: `STRING`"
  },
  {
+  "name": "PAYMENT_PROFILE_ID",
+  "description": "The ID of the payment profile. Corresponds to \"Payment profile ID\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `IDENTIFIER`"
+ },
+ {
+  "name": "PAYMENT_PROFILE_NAME",
+  "description": "The name of the payment profile. Corresponds to \"Payment profile\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
   "name": "PLACEMENT_ID",
   "description": "Placement ID Corresponds to \"Placement ID\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `FUTURE_SELL_THROUGH`, `REACH`, `ADS_TRAFFIC_NAVIGATOR` Data format: `IDENTIFIER`"
  },
@@ -1686,6 +1746,46 @@
  {
   "name": "PLACEMENT_STATUS_NAME_ALL",
   "description": "The full list of localized placement status names associated with the ad unit. Corresponds to \"Placement status (all)\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `FUTURE_SELL_THROUGH` Data format: `STRING_LIST`"
+ },
+ {
+  "name": "POD_PREFETCH_STAGE",
+  "description": "The prefetch stage of a pod request. Corresponds to \"Pod prefetch stage value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM`"
+ },
+ {
+  "name": "POD_PREFETCH_STAGE_NAME",
+  "description": "The localized name of the prefetch stage of a pod request. Corresponds to \"Pod prefetch stage\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "POD_REQUESTED_DURATION_BUCKET",
+  "description": "The requested duration bucket of a pod in seconds. Corresponds to \"Pod requested duration bucket value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM`"
+ },
+ {
+  "name": "POD_REQUESTED_DURATION_BUCKET_NAME",
+  "description": "The localized name of the requested duration bucket of a pod in seconds. Corresponds to \"Pod requested duration bucket\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "POD_SERVED_DURATION_BUCKET",
+  "description": "The served duration bucket of a pod in seconds. Corresponds to \"Pod served duration bucket value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM`"
+ },
+ {
+  "name": "POD_SERVED_DURATION_BUCKET_NAME",
+  "description": "The localized name of the served duration bucket of a pod in seconds. Corresponds to \"Pod served duration bucket\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "POD_SERVED_DURATION_FILL_RATE",
+  "description": "The fill rate of the served duration of a pod. Corresponds to \"Pod served duration fill rate value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM`"
+ },
+ {
+  "name": "POD_SERVED_DURATION_FILL_RATE_NAME",
+  "description": "The localized name of the fill rate of the served duration of a pod. Corresponds to \"Pod served duration fill rate\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "POD_UNFILLED_DURATION_BUCKET",
+  "description": "The unfilled duration bucket of a pod in seconds. Corresponds to \"Pod unfilled duration bucket value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM`"
+ },
+ {
+  "name": "POD_UNFILLED_DURATION_BUCKET_NAME",
+  "description": "The localized name of the unfilled duration bucket of a pod in seconds. Corresponds to \"Pod unfilled duration bucket\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
  },
  {
   "name": "POSTAL_CODE_ID",
@@ -1868,6 +1968,66 @@
   "description": "Information about domain or subdomains. Corresponds to \"Site\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `PRIVACY_AND_MESSAGING` Data format: `STRING`"
  },
  {
+  "name": "SPONSORED_PRODUCT_BRAND",
+  "description": "The brand of the sponsored product. Corresponds to \"Sponsored product brand\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_CATEGORY",
+  "description": "The category of the sponsored product. Corresponds to \"Sponsored product category\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_CATEGORY_LEVEL1",
+  "description": "The level 1 category of the sponsored product. Corresponds to \"Sponsored product category level 1\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_CATEGORY_LEVEL2",
+  "description": "The level 2 category of the sponsored product. Corresponds to \"Sponsored product category level 2\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_CATEGORY_LEVEL3",
+  "description": "The level 3 category of the sponsored product. Corresponds to \"Sponsored product category level 3\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_CATEGORY_LEVEL4",
+  "description": "The level 4 category of the sponsored product. Corresponds to \"Sponsored product category level 4\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_CATEGORY_LEVEL5",
+  "description": "The level 5 category of the sponsored product. Corresponds to \"Sponsored product category level 5\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_GTIN",
+  "description": "The GTIN of the sponsored product. Corresponds to \"Sponsored product GTIN\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_ID",
+  "description": "The ID of the sponsored product. Corresponds to \"Sponsored product ID\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_INVENTORY",
+  "description": "Enum value of the sponsored product inventory. Corresponds to \"Sponsored product inventory value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_INVENTORY_NAME",
+  "description": "The name of the sponsored product inventory. Corresponds to \"Sponsored product inventory\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_ITEM_GROUP_ID",
+  "description": "The item group ID of the sponsored product. Corresponds to \"Sponsored product item group ID\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_MERCHANT_ID",
+  "description": "The merchant ID of the sponsored product. Corresponds to \"Sponsored product merchant ID\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `IDENTIFIER`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_TITLE",
+  "description": "The title of the sponsored product. Corresponds to \"Sponsored product title\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+ },
+ {
+  "name": "SPONSORED_PRODUCT_UPDATE_TIME",
+  "description": "The update time of the sponsored product. Corresponds to \"Sponsored product update time\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `TIMESTAMP`"
+ },
+ {
   "name": "TARGETING_ID",
   "description": "The ID of the browser, device or other environment into which a line item or creative was served. Corresponds to \"Targeting ID\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `IDENTIFIER`"
  },
@@ -1897,11 +2057,11 @@
  },
  {
   "name": "TOPICS_STATUS",
-  "description": "Reports the status of Topics in the ad request. Corresponds to \"Topics status value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM`"
+  "description": "Deprecated: No longer supported. Reports the status of Topics in the ad request. Corresponds to \"Topics status value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM`"
  },
  {
   "name": "TOPICS_STATUS_NAME",
-  "description": "The localized name of the status of Topics in the ad request. Corresponds to \"Topics status\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+  "description": "Deprecated: No longer supported. The localized name of the status of Topics in the ad request. Corresponds to \"Topics status\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
  },
  {
   "name": "TOP_PRIVATE_DOMAIN",
@@ -2057,7 +2217,7 @@
  },
  {
   "name": "VIDEO_POSITION_IN_POD",
-  "description": "The position in the video pod. For example 0, 1, 2, etc. Corresponds to \"Position in pod\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+  "description": "The position in the video pod. For example 0, 1, 2, etc. Corresponds to \"Position in pod\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `YOUTUBE_CONSOLIDATED` Data format: `STRING`"
  },
  {
   "name": "VIDEO_POSITION_OF_POD",
@@ -2126,6 +2286,22 @@
  {
   "name": "YOUTUBE_AD_TYPE_NAME",
   "description": "YouTube instream Ad Type localized name. Corresponds to \"YouTube ad type\" in the Ad Manager UI. Compatible with the following report types: `YOUTUBE_CONSOLIDATED` Data format: `STRING`"
+ },
+ {
+  "name": "YOUTUBE_INVENTORY_TYPE",
+  "description": "The YouTube inventory type for the ad request or impression. Corresponds to \"YouTube inventory type value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `YOUTUBE_CONSOLIDATED` Data format: `ENUM`"
+ },
+ {
+  "name": "YOUTUBE_INVENTORY_TYPE_NAME",
+  "description": "The localized name of the YouTube inventory type for the ad request or impression. Corresponds to \"YouTube inventory type\" in the Ad Manager UI. Compatible with the following report types: `YOUTUBE_CONSOLIDATED` Data format: `STRING`"
+ },
+ {
+  "name": "YOUTUBE_POSITION_OF_POD",
+  "description": "The position of the pod in the video stream. For example pre-roll, mid-roll, post-roll. Corresponds to \"Position of pod (YouTube)\" in the Ad Manager UI. Compatible with the following report types: `YOUTUBE_CONSOLIDATED` Data format: `STRING`"
+ },
+ {
+  "name": "ADVERTISER_DOMAIN_NAME",
+  "description": "Deprecated: Use `LANDING_PAGE_DOMAIN` instead. The domain name of the advertiser."
  },
  {
   "name": "LINE_ITEM_CUSTOM_FIELD_0_OPTION_ID",

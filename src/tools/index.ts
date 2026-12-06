@@ -23,6 +23,7 @@ import { findCreativesTool, yieldGroupsTool } from "./creatives-yield.js";
 import { savedReportsTool } from "./saved-reports.js";
 import { findProposalsTool, getProposalTool } from "./proposals.js";
 import { privateAuctionsTool, labelsTool } from "./auctions-labels.js";
+import { pricingRulesTool } from "./pricing-rules.js";
 import { sitesTool, childPublishersTool, mobileAppsTool } from "./mcm.js";
 import { trafficDataTool } from "./traffic.js";
 import { forecastAdjustmentsTool, lineItemTemplatesTool } from "./forecast-config.js";
@@ -70,6 +71,7 @@ export const ALL_TOOLS: Array<GamTool<ZodRawShape>> = [
   findProposalsTool,
   getProposalTool,
   privateAuctionsTool,
+  pricingRulesTool,
   labelsTool,
   sitesTool,
   childPublishersTool,

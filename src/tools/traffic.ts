@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { assertAllowedNetwork, getNetworkCode } from "../config.js";
 import { networkMeta } from "../gam/network-meta.js";
-import { getTrafficData, type ForecastTargetingInput } from "../gam/soap/forecast.js";
+import { getTrafficData, type ForecastTargetingInput } from "../gam/rest/forecast.js";
 import { defineTool } from "./registry.js";
 
 /**
@@ -30,8 +30,9 @@ export const trafficDataTool = defineTool({
     "what is coming?' Targeting is the same shape as gam_forecast_availability (ad units, placements, geo, " +
     "key-values, audience segments, device categories); with no targeting it falls back to run-of-network and " +
     "says so in defaults_applied. " +
-    "OUTPUT: three daily series (historical, forecasted, forecasted-assigned) each with values[], total and " +
-    "daily average, plus the overall date range. " +
+    "OUTPUT: three daily series of AD OPPORTUNITY counts (historical, forecasted, forecastedAssigned = future volume " +
+    "forecast to be sold to reservations), each with values[], total and daily average, plus overallDateRange, which " +
+    "may be narrower than requested when GAM lacks data. " +
     "WHEN TO USE: inventory planning, sell-through checks, 'do we have room in November', trend questions that " +
     "need BOTH past and future. For a specific bookable answer (can we sell X impressions) use " +
     "gam_forecast_availability; for a booked line item use gam_forecast_existing_line_item.",
@@ -39,14 +40,14 @@ export const trafficDataTool = defineTool({
     start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("YYYY-MM-DD. May be in the past — that is what returns history."),
     end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("YYYY-MM-DD, inclusive."),
     targeted_ad_unit_ids: z.array(z.string()).optional().describe("Ad unit ids (descendants included)."),
-    excluded_ad_unit_ids: z.array(z.string()).optional(),
-    targeted_placement_ids: z.array(z.string()).optional(),
+    excluded_ad_unit_ids: z.array(z.string()).optional().describe("GAM ad unit ids to exclude (descendants included)."),
+    targeted_placement_ids: z.array(z.string()).optional().describe("GAM placement ids."),
     geo_targeted_location_ids: z.array(z.number().int()).optional().describe("Geo ids (gam_geo_lookup)."),
-    geo_excluded_location_ids: z.array(z.number().int()).optional(),
+    geo_excluded_location_ids: z.array(z.number().int()).optional().describe("Geo criteria ids to exclude (gam_geo_lookup)."),
     custom_targeting: customTargetingSchema.optional(),
-    audience_segment_ids: z.array(z.string()).optional(),
-    device_categories: z.array(z.enum(["DESKTOP", "SMARTPHONE", "MOBILE", "TABLET", "FEATURE_PHONE", "CONNECTED_TV"])).optional(),
-    network_code: z.string().optional(),
+    audience_segment_ids: z.array(z.string()).optional().describe("Audience segment ids (gam_audience_segments)."),
+    device_categories: z.array(z.enum(["DESKTOP", "SMARTPHONE", "MOBILE", "TABLET", "FEATURE_PHONE", "CONNECTED_TV"])).optional().describe("Device categories to target. MOBILE is an alias for SMARTPHONE (tablets are TABLET). Forecasts with this set run over SOAP, because REST ignores device targeting."),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -71,18 +72,19 @@ export const trafficDataTool = defineTool({
 
     // same loud run-of-network fallback as gam_forecast_availability (A9)
     const defaultsApplied: string[] = [];
-    const hasAnyTargeting = Boolean(
-      targeting.targetedAdUnitIds?.length ||
-        targeting.targetedPlacementIds?.length ||
-        targeting.geoTargetedLocationIds?.length ||
-        targeting.customTargeting?.length ||
-        targeting.audienceSegmentIds?.length ||
-        targeting.deviceCategories?.length,
-    );
-    if (!hasAnyTargeting) {
-      if (!meta.rootAdUnitId) throw new Error("No targeting given and the network root ad unit could not be resolved.");
+    // REST requires inventory targeting ("lineItem.targeting.inventoryTargeting: Required value is
+    // missing", live 2026-12-06) where SOAP implied the whole network. Same meaning, made explicit.
+    if (!targeting.targetedAdUnitIds?.length && !targeting.targetedPlacementIds?.length) {
+      if (!meta.rootAdUnitId) throw new Error("No ad units/placements given and the network root ad unit could not be resolved.");
+      const anyOther = Boolean(
+        targeting.geoTargetedLocationIds?.length || targeting.customTargeting?.length || targeting.audienceSegmentIds?.length || targeting.deviceCategories?.length,
+      );
       targeting.targetedAdUnitIds = [meta.rootAdUnitId];
-      defaultsApplied.push(`no targeting given → targeted the network root ad unit ${meta.rootAdUnitId} (run-of-network)`);
+      defaultsApplied.push(
+        anyOther
+          ? `no ad units/placements given → inventory = the network root ad unit ${meta.rootAdUnitId} (whole network), narrowed by the other targeting you gave`
+          : `no targeting given → targeted the network root ad unit ${meta.rootAdUnitId} (run-of-network)`,
+      );
     }
 
     const traffic = await getTrafficData({ targeting, startDate, endDate, networkCode });

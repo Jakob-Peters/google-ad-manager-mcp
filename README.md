@@ -2,13 +2,18 @@
 
 An MCP server for the [Google Ad Manager](https://admanager.google.com) API. It gives Claude (or any MCP client) read access to a GAM network: reports, forecasts, line item and order troubleshooting, pacing, inventory, targeting, creatives, deals and change history.
 
-**Read-only.** 54 tools that read, report and forecast. None of them creates, changes or deletes anything in your network (see [Safety](#safety)). Not affiliated with Google.
+**Read-only.** 55 tools that read, report and forecast. None of them creates, changes or deletes anything in your network (see [Safety](#safety)). Not affiliated with Google.
 
 ## Why REST and SOAP
 
-Google's new [Ad Manager REST API](https://developers.google.com/ad-manager/api/beta/reference/rest) (`admanager.googleapis.com/v1`) is still in beta and does not yet cover everything. Forecasting and forecast adjustments, creatives and line item–creative associations, line item templates, proposals, yield groups, users and teams, PQL and change history, and ads.txt diagnostics are still only available through the legacy SOAP API.
+Google's new [Ad Manager REST API](https://developers.google.com/ad-manager/api/beta/reference/rest) (`admanager.googleapis.com/v1`) is still in beta and does not cover everything yet. As of discovery revision 20261203 it handles forecasting, creatives, proposals, users and yield groups, but a few things are still SOAP-only:
 
-So this server is a hybrid. REST is used wherever it covers the job, pinned to a discovery revision, and SOAP (`v202605`) fills the gaps. The goal is to be REST-only: as Google moves each remaining service to REST, the matching tool moves over and its SOAP code is deleted.
+- PQL, which also powers `gam_change_history`
+- ads.txt diagnostics
+- team memberships
+- forecasts and traffic data that target device categories: REST accepts the targeting but ignores it and returns run-of-network numbers
+
+So this server is a hybrid. REST is used wherever it covers the job, pinned to a discovery revision, and SOAP (`v202608`) fills the gaps. The goal is to be REST-only: as Google moves each remaining service to REST, the matching tool moves over and its SOAP code is deleted. The latest round moved most reads off SOAP; see [CHANGELOG.md](CHANGELOG.md). A canary test (`npm run test:integration`) starts failing the day REST honours device categories, which is the signal to drop that fallback too.
 
 ## Setup
 
@@ -65,7 +70,7 @@ With neither set the endpoint refuses every request. Deployment notes:
 
 ## Tools
 
-Tool names describe the job; descriptions carry the GAM UI's wording ("Key-values", "Traffic explorer", "Delivery tools", "Ad review centre") so the model can map UI language to the right tool.
+Tool names describe the job; descriptions carry the GAM UI's wording ("Key-values", "Traffic explorer", "Pricing rules", "Ad review center") so the model can map UI language to the right tool.
 
 | Area | Tools |
 |---|---|
@@ -74,8 +79,8 @@ Tool names describe the job; descriptions carry the GAM UI's wording ("Key-value
 | Delivery & troubleshooting | `gam_find_line_items`, `gam_get_line_item`, `gam_find_orders`, `gam_get_order`, `gam_check_pacing`, `gam_diagnose_line_item`, `gam_diagnose_order`, `gam_change_history`, `gam_line_item_templates` |
 | Creatives | `gam_line_item_creatives` (incl. preview on page), `gam_find_creatives`, `gam_creative_templates`, `gam_creative_config` |
 | Inventory & targeting | `gam_ad_unit_tree`, `gam_get_ad_unit`, `gam_ad_unit_sizes`, `gam_find_placements`, `gam_targeting_keys`, `gam_targeting_values`, `gam_audience_segments`, `gam_geo_lookup`, `gam_labels`, `gam_technology_targets`, `gam_suggested_ad_units` |
-| Video | `gam_video_content`, `gam_cms_metadata`, `gam_ad_rules`, `gam_taxonomy_categories` |
-| Deals & programmatic | `gam_find_proposals`, `gam_get_proposal`, `gam_private_auctions`, `gam_yield_groups`, `gam_programmatic_buyers` |
+| Video | `gam_video_content`, `gam_cms_metadata`, `gam_ad_rules` (rules, spots, break templates), `gam_taxonomy_categories` (content taxonomy and Google ad categories) |
+| Deals & programmatic | `gam_find_proposals`, `gam_get_proposal`, `gam_private_auctions`, `gam_pricing_rules` (floors and targets), `gam_yield_groups` (and yield partners), `gam_programmatic_buyers` (buyers, bidders, exchange advertisers and brands) |
 | Network & admin | `gam_network_info`, `gam_teams`, `gam_users`, `gam_companies`, `gam_sites`, `gam_child_publishers`, `gam_mobile_apps`, `gam_ads_txt_diagnostics`, `gam_admin_config`, `gam_ad_review_center` |
 | Other | `gam_find_advertiser` (brand name → advertisers and all their orders, tolerant of spelling variants), `gam_pql_query` (PQL `SELECT`, bind variables only), `gam_submit_feedback` |
 
@@ -85,7 +90,7 @@ The server also ships MCP prompts (diagnose delivery, yesterday's performance, a
 
 `gam_submit_feedback` lets the model report friction with the tools. It writes to stderr with the marker `GAM_MCP_FEEDBACK` and, if `GAM_FEEDBACK_LOG` is set, appends to that JSONL file. It never touches GAM.
 
-Large parts of the GAM UI have no API (billing, payments, optimisation, protections, pricing rules), so they are not here.
+Large parts of the GAM UI have no API (billing, payments, optimisation, protections, inventory rules), so they are not here.
 
 ### Access groups
 
@@ -115,6 +120,8 @@ Every tool carries MCP `annotations` (`readOnlyHint` and friends) and `_meta["ga
 | `npm run dev` / `npm start` | Run the stdio server (tsx / built) |
 | `npx tsx scripts/smoke.ts <tool> '<json>'` | Call one tool against your live network |
 | `npm run pin-discovery` | Re-pin the REST discovery revision and regenerate the report catalog in `catalog/` |
+| `npm run sweep [-- --network <code>]` | Call every tool and `kind` against your network (read-only: 1 report job, 4 forecasts); fails on any unexpected error |
+| `GAM_INTEGRATION=1 npm run test:integration` | Live REST canary (2 forecasts) |
 | `npm run extract-wsdl -- <Service>` | Write a WSDL type digest for a SOAP service to `catalog/wsdl/` |
 
 Every `Rest*` interface is checked against the pinned discovery schema in `npm test`, so a field that does not exist in the API fails the build.

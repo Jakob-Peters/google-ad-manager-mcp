@@ -17,13 +17,6 @@ function selectResponse(inner: string): Response {
   );
 }
 
-function soapUsers(inner: string): Response {
-  return new Response(
-    `<?xml version="1.0"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><getUsersByStatementResponse xmlns="ns"><rval>${inner}</rval></getUsersByStatementResponse></soap:Body></soap:Envelope>`,
-    { status: 200 },
-  );
-}
-
 function networkJson(): Response {
   return new Response(
     JSON.stringify({ timeZone: "Europe/Berlin", effectiveRootAdUnit: "networks/1111/adUnits/42" }),
@@ -209,11 +202,14 @@ describe("gam_change_history", () => {
     '<rows><values xsi:type="NumberValue"><value>555</value></values><values xsi:type="TextValue"><value>Sky RON</value></values></rows>';
 
   it("requires both bounds as DateTimeValue binds, resolves user + line-item names, pages by Id", async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(networkJson()) // networkMeta
-      .mockResolvedValueOnce(selectResponse(CHANGES)) // change history select
-      .mockResolvedValueOnce(soapUsers("<results><id>9</id><name>Alice</name><isActive>true</isActive></results>"))
-      .mockResolvedValueOnce(selectResponse(LI_NAMES)); // Line_Item name lookup
+    // route by URL: the REST user lookup (rev 20261203) and the PQL name lookup run concurrently
+    let selects = 0;
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const u = String(input);
+      if (u.includes("PublisherQueryLanguageService")) return selects++ === 0 ? selectResponse(CHANGES) : selectResponse(LI_NAMES);
+      if (u.includes("/users")) return new Response(JSON.stringify({ users: [{ name: "networks/1111/users/9", displayName: "Alice" }] }), { status: 200 });
+      return networkJson(); // networkMeta
+    });
 
     const result = (await changeHistoryTool.handler({
       start_date: "2026-08-20",
@@ -221,7 +217,7 @@ describe("gam_change_history", () => {
       before_id: "chg9",
     })) as { changes: Array<Record<string, unknown>>; truncated: boolean };
 
-    const pqlBody = String((vi.mocked(fetch).mock.calls[1]![1] as RequestInit).body);
+    const pqlBody = String((vi.mocked(fetch).mock.calls.find(([u]) => String(u).includes("PublisherQueryLanguageService"))![1] as RequestInit).body);
     // Google's documented pattern: ORDER BY ChangeDateTime + keyset on Id
     // (ORDER BY Id is refused live: PublisherQueryLanguageSyntaxError.UNPARSABLE)
     expect(pqlBody).toContain("FROM Change_History WHERE ChangeDateTime &gt;= :startTime AND ChangeDateTime &lt;= :endTime AND Id &lt; :beforeId ORDER BY ChangeDateTime DESC");

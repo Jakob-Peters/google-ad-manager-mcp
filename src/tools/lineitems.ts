@@ -137,19 +137,19 @@ export const findLineItemsTool = defineTool({
   inputSchema: {
     search: z.string().optional().describe("Substring match on the line item name."),
     order_id: z.string().optional().describe("Only line items in this order."),
-    status: z.enum(LINE_ITEM_STATUS).optional(),
-    line_item_type: z.string().optional().describe("e.g. STANDARD, SPONSORSHIP, PRICE_PRIORITY, AD_EXCHANGE, NETWORK, HOUSE."),
-    cost_type: z.enum(["CPM", "CPC", "CPD", "CPA", "VCPM", "CPM_IN_TARGET", "CPF", "CPCV"]).optional(),
+    status: z.enum(LINE_ITEM_STATUS).optional().describe("Only line items with this status."),
+    line_item_type: z.string().optional().describe("One of SPONSORSHIP, STANDARD, NETWORK, BULK, PRICE_PRIORITY, HOUSE, CLICK_TRACKING, ADSENSE, AD_EXCHANGE, BUMPER, PREFERRED_DEAL, AUDIENCE_EXTENSION. Programmatic guaranteed items are STANDARD/SPONSORSHIP."),
+    cost_type: z.enum(["CPM", "CPC", "CPD", "CPA", "VCPM", "CPM_IN_TARGET", "CPF", "CPCV"]).optional().describe("Only line items with this cost type."),
     missing_creatives: z
       .boolean()
       .optional()
       .describe(
-        "Only line items carrying GAM's missing-creatives flag. NOTE: programmatic and backfill types " +
-        "(PREFERRED_DEAL, PROGRAMMATIC_GUARANTEED, AD_EXCHANGE, ADSENSE, ADMOB) and CLICK_TRACKING carry this " +
-        "flag as normal steady state — their creatives arrive from the buyer at auction. Each row reports " +
-        "missingCreativesInformative; false means the flag is not evidence of a problem.",
+        "Only line items carrying GAM's missing-creatives flag. NOTE: on PREFERRED_DEAL, AD_EXCHANGE and ADSENSE " +
+        "(the buyer supplies the creative at auction) and CLICK_TRACKING the flag is normal steady state; each row's " +
+        "missingCreativesInformative=false marks those. Programmatic guaranteed line items appear as " +
+        "STANDARD/SPONSORSHIP and are NOT exempted.",
       ),
-    external_id: z.string().optional(),
+    external_id: z.string().optional().describe("Exact externalLineItemId: the publisher's own identifier for the line item (max 255 chars)."),
     live_on_date: z
       .string()
       .optional()
@@ -157,7 +157,7 @@ export const findLineItemsTool = defineTool({
     include_archived: z.boolean().optional().describe("Default false."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
     page_token: z.string().optional().describe("Continue a previous listing."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -217,7 +217,7 @@ export const getLineItemTool = defineTool({
   inputSchema: {
     line_item_id: z.string().min(1).describe("The GAM line item id."),
     include_targeting: z.boolean().optional().describe("Include the full targeting object (default true)."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();

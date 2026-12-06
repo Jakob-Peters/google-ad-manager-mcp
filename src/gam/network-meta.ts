@@ -21,7 +21,7 @@ export async function networkMeta(networkCode: string): Promise<NetworkMeta> {
     };
     meta = {
       // fallback only fires if the API omits timeZone (never observed live)
-      timeZoneId: network.timeZone ?? "Europe/Berlin",
+      timeZoneId: network.timeZone ?? "UTC",
       rootAdUnitId: idFromResourceName(network.effectiveRootAdUnit),
     };
     cache.set(networkCode, meta);
@@ -30,8 +30,8 @@ export async function networkMeta(networkCode: string): Promise<NetworkMeta> {
 }
 
 /** UTC offset (e.g. "+02:00") of a time zone on a given date — DST-aware. */
-export function utcOffsetOn(date: string, timeZoneId: string): string {
-  const probe = new Date(`${date}T12:00:00Z`);
+export function utcOffsetOn(date: string, timeZoneId: string, atUtcTime = "12:00:00"): string {
+  const probe = new Date(`${date}T${atUtcTime}Z`);
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: timeZoneId, timeZoneName: "longOffset" }).formatToParts(probe);
   const raw = parts.find((p) => p.type === "timeZoneName")?.value ?? "GMT+00:00"; // "GMT+02:00"
   const match = /GMT([+-]\d{2}:\d{2})?/.exec(raw);
@@ -40,6 +40,10 @@ export function utcOffsetOn(date: string, timeZoneId: string): string {
 
 /** RFC3339 bounds of a local calendar day in the given time zone. */
 export function dayBounds(date: string, timeZoneId: string): { start: string; end: string } {
-  const offset = utcOffsetOn(date, timeZoneId);
-  return { start: `${date}T00:00:00${offset}`, end: `${date}T23:59:59${offset}` };
+  // separate offsets for each end: on a DST-change day 00:00 and 23:59 local differ by an hour.
+  // Probing 00:00Z / 23:59:59Z of the date lands on the same side of the switch as local midnight /
+  // end of day for European and American zones (switches happen at night, local time).
+  const startOffset = utcOffsetOn(date, timeZoneId, "00:00:00");
+  const endOffset = utcOffsetOn(date, timeZoneId, "23:59:59");
+  return { start: `${date}T00:00:00${startOffset}`, end: `${date}T23:59:59${endOffset}` };
 }

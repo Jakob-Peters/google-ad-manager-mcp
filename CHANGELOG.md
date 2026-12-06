@@ -1,0 +1,109 @@
+# Changelog
+
+Changes to the tools, their inputs and outputs, and their behaviour.
+
+## 0.2.0 — 2026-12-06
+
+Google's REST API (discovery revision 20261203) now covers most of what used to be SOAP-only, so most reads moved to REST. There are 55 tools. Every tool and every `kind` was checked against a live network with the new `npm run sweep`.
+
+### Added
+- **`gam_pricing_rules`** (new tool) lists the unified pricing rules. For each rule it shows the floor, target or optimized CPM, what the rule applies to (sizes, demand channels and bidders, exchange advertisers and brands, ad categories), and which ad units and placements it targets. By default it shows ACTIVE rules only, and says so in `defaults_applied`. Each rule lists its first 10 targeted ad units plus the total; `full_inventory: true` returns all of them. Pricing rules had no API before this.
+- `gam_programmatic_buyers` has new kinds:
+  - `kind=bidders`, with buyer types and a `buyer_type` filter
+  - `kind=exchange_advertisers` and `kind=exchange_brands`, with an `exchange_advertiser_id` filter
+
+  These turn the ids used by pricing rules and the `BIDDER_ID` report dimension into names.
+- `gam_taxonomy_categories`: new `kind=ad_categories` for Google's ad categories (GENERAL, SENSITIVE, RESTRICTED, VERTICAL) with parent and child ids, and an `ad_category_type` filter.
+- `gam_audience_segments`: each segment has `categoryIds`, and the new `kind=categories` lists the category tree.
+- `gam_ad_rules`: new `kind=break_templates` lists the ordered ad spots in a pod, each with REQUIRED, OPTIONAL or CONDITIONAL fill.
+- `gam_yield_groups`: new `kind=partners` lists yield partners and their active formats per environment. Every ad source also has its `partnerName`.
+- `gam_forecast_availability` and `gam_forecast_existing_line_item`: `alternativeUnitTypes` gives the same forecast in viewable impressions.
+- `gam_line_item_creatives`: `delivered` gives impressions, clicks and viewable impressions per creative on the line item.
+- `gam_find_proposals` and `gam_get_proposal`:
+  - New fields: unsent-draft and new-buyer-version flags, programmatic buyer, supply path and agency types.
+  - New fields for each proposal line item: who paused it and why, buyer permission, and impressions for each of the last 7 days.
+  - New filters: `negotiation_status`, `sold` and `advertiser_id`.
+- `gam_private_auctions` deals show:
+  - `publisherFloorExempt` (the deal bypasses pricing rules)
+  - `blockOverrideEnabled` and `buyerPermissionType`
+  - start time, the archived flag and targeting dimensions
+- `gam_users`: role names are filled in. Ids that were requested but not returned are listed under `notReturned`.
+- REST errors include the rejected field path, GAM's reason code and a `requestId`. For example: `lineItem.targeting.geoTargeting.targetedGeos[0]: Entity was not found.`
+- The re-pinned report catalog has 817 dimensions (44 new, e.g. `BIDDER_ID`, `LINE_ITEM_TYPE_EXTENDED`, `NON_GUARANTEED_DEAL_PRIORITY_TIER`, `AD_PRODUCT_*`, pod and sponsored-product dimensions) and 560 metrics (27 new, e.g. begin-to-render impressions and attributed purchases). None were removed.
+- `npm run sweep` calls every tool and every `kind` against your network (read-only: 1 report job and 4 forecasts). It fails on any unexpected error, or if a tool has no sweep entry. Pass `-- --network <code>` to sweep a test network.
+- `npm run test:integration` (needs `GAM_INTEGRATION=1`) runs a REST canary. It passes while REST still ignores device-category targeting, and starts failing once Google fixes that, which is the signal to delete the SOAP fallback.
+
+### Changed
+- **Moved from SOAP to REST**:
+  - availability forecasts (new and existing line items), delivery forecasts and traffic data
+  - creatives, line item creatives and their on-page previews
+  - proposals and their line items
+  - users, yield groups, line item templates, forecast adjustments and traffic segments
+
+  Outputs keep their shape. REST and SOAP gave the same numbers in testing: traffic data matched exactly, and forecasts were within simulation noise.
+- **SOAP v202605 → v202608.** SOAP is now used only for:
+  - PQL, which also serves `gam_change_history`
+  - `gam_ads_txt_diagnostics`
+  - team memberships
+  - forecasts and traffic data that target device categories (see Fixed)
+- These list tools now page with `page_token` / `next_page_token` instead of `offset`: `gam_find_creatives`, `gam_find_proposals`, `gam_yield_groups`, `gam_users`, `gam_forecast_adjustments` and `gam_line_item_templates`.
+- `gam_find_proposals`: the `status` filter is gone, because REST proposals have no workflow status. Use `negotiation_status`, `sold` or `advertiser_id` instead.
+- `gam_yield_groups`: `format` and `environment` are now `formats[]` and `platforms[]`, read from the group's targeting.
+- `gam_users`: the active and service-account filters run on the server, so `total` is exact. Ids are returned as strings.
+- Forecasts and traffic data: when no ad units or placements are given, the inventory is the network's root ad unit, narrowed by any other targeting, and `defaults_applied` says so. REST requires inventory targeting, where SOAP assumed the whole network.
+- Self-healing forecasts look up each referenced key-value, segment and geo id and drop only the ones that no longer exist, instead of parsing SOAP fault text. Whatever was dropped is still reported under `selfHealed`.
+
+### Fixed
+- REST ignores device-category targeting in new-booking forecasts and traffic data, and returns run-of-network numbers. Requests with `device_categories` therefore use SOAP, and `note` says so.
+- Users that GAM's user list leaves out, such as Google's own support user making changes on a network, are now named in `gam_change_history`, the diagnose tools and `gam_users` instead of showing as unknown.
+- Preview-on-page covers the first 5 ACTIVE creatives. Before, inactive associations listed first could leave active creatives without a preview.
+- Lists that hit a cap now say so: more than 1,000 creatives on a line item, more than 50 forecast criteria breakdowns, and more than 500 team-membership rows.
+- **Reports could return another network's rows.** The scratch-report cache ignored the network, so an identical report run on a test network and then on production in the same session reused the first network's report. The cache is now per network.
+- **Report money and totals** now follow the data format GAM declares for each metric, instead of guessing from the metric's name.
+  - Four `REVENUE_VERIFICATION_*` revenues were returned in micros (1,000,000× too large).
+  - `AD_EXCHANGE_LIFT` and a mediation eCPM were divided when they should not have been.
+  - `totals` no longer adds up uniques, reach or per-viewer averages (`UNIQUE_VISITORS`, `REACH_IMPRESSIONS`, `*_PER_*`).
+- **Pacing on view goals.** `gam_check_pacing` measured COMPLETED_VIEWS goals against impressions, so a CPCV line item at 70% of its goal showed as 130% and COMPLETED. It now uses video completions. IN_TARGET_IMPRESSIONS goals no longer report an attainment, because the API has no counter to measure them against.
+- `gam_diagnose_line_item`: a line item that is paused, inactive or archived today, or sits on a paused or cancelled order, is BROKEN even if it delivered yesterday. Only inferred failures (creatives, flight) are still capped at IMPAIRED by recent delivery.
+- `gam_diagnose_order` lists `checks_skipped` when a lookup failed, so a HEALTHY verdict no longer hides missing checks. Both diagnose tools flag an assumed time zone in `defaults_applied`.
+- `gam_run_report`: the eCPM caveat and the partial-HAVING note no longer overwrite each other.
+- `gam_saved_reports`: `flagged_only` works. It was missing from the input schema.
+- `gam_check_pacing` in order mode excludes archived line items.
+- **Dates around daylight-saving changes.** Delivery-series dates and the day boundaries for `live_on_date` were a day or an hour off around DST changes. Both now follow the network's calendar.
+- **Inputs that were silently ignored are now named:**
+  - `gam_companies`: third-party / rich-media
+  - `gam_child_publishers`: search combined with earnings
+  - `gam_cms_metadata`: `key_id`
+
+  `gam_geo_lookup` with `type` also says when more matches may exist beyond the ones it checked.
+- Default filters are flagged in `defaults_applied`: active-only users and labels, and unarchived proposals, auctions and apps.
+- `gam_users`:
+  - A quota or server error during the by-id fallback is raised, instead of being reported as "not on this network".
+  - Inactive team members dropped by the default filter are listed under `notReturned`.
+- `gam_yield_groups` reports excluded formats (`excludedFormats`) instead of reading them as "all formats".
+- `gam_audience_segments` leaves out an audience size that GAM didn't report, instead of showing it as 0.
+- `gam_technology_targets`: other notes no longer overwrite its OS-version caveat.
+- Error handling:
+  - HTTP status codes are only recognised at the start of an error message, so an id containing 404 or 429 no longer misclassifies the error.
+  - Ids above 2^53 stay strings in report dimensions. Change history and delivery forecasts reject them instead of rounding them.
+- Report bisection (explaining an incompatible metric) reuses its probe reports instead of creating duplicates on every call.
+- `gam_ad_rules`: `breaks` now gives each slot's `slotBehavior` (ALWAYS_SHOW, NEVER_SHOW or DEFER) for preroll, each midroll and postroll. Before, every slot read as configured, because GAM requires all three on every rule. **Output change:** `breaks.preroll` and `breaks.postroll` are strings and `breaks.midrolls` is an array.
+- `gam_private_auctions`: deals report `programmaticBuyerId` from Google's current `programmaticBuyer` field, falling back to the deprecated `buyerAccountId`. **Output change:** the field is renamed from `buyerAccountId`.
+- `gam_admin_config` (`signal_mappings`) reads Google's current resource-name fields, falling back to the deprecated id fields.
+- `gam_geo_lookup`: the `type` filter now ignores spaces and underscores on the offline pack too, so `POSTAL_CODE` matches "Postal Code".
+- `gam_find_advertiser` tokenizes names in any script and ignores common legal-entity suffixes (A/S, ApS, AB, Ltd, Inc, GmbH, LLC).
+- `gam_change_history` names PLACEMENT entities again. PQL has no Placement table in v202608, so every lookup failed silently; placement names now resolve over REST.
+- The diagnose and pacing tools no longer treat a missing 7-day delivery series as zero delivery. GAM's REST API documents `deliveryData` but does not always return it. When it's missing, `deliveredLast7Days` is `null` with a note, and an inferred failure (creatives, flight) is capped at IMPAIRED instead of being escalated to BROKEN.
+- When the network's time zone cannot be looked up, dates fall back to UTC (flagged in `defaults_applied`) instead of a fixed European zone.
+
+### Documentation
+- Every tool and parameter description was checked against Google's API reference and help center, and against what each handler actually does. Corrections include:
+  - UI paths: forecasting, traffic forecast segments, network settings, protections, MCM, line item templates and pacing
+  - enum meanings: audience segment UNUSED, credit statuses, negotiation statuses, ad review statuses
+  - output fields: the pacing UNDER_DELIVERED verdict, the diagnose verdict rules, traffic data counting ad opportunities, and the oldest-first 7-day proposal series
+  - the PQL example query and table list
+  - descriptions for all 55 tools' parameters
+
+## 0.1.0 — 2026-12-04
+
+First public release: 54 read-only tools over the GAM REST API (beta), with SOAP v202605 for what REST did not cover yet.

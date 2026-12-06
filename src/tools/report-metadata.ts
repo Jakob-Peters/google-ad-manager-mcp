@@ -85,7 +85,7 @@ export const reportMetadataTool = defineTool({
     "'delivery') so you only ever see names that will actually work together. " +
     "TIERS: omit `names` for a cheap list (name + one-line summary); pass `names=[…]` for full descriptions, data " +
     "format and compatibility of specific entries; kind=report_types lists the scopes themselves. " +
-    "OUTPUT: matching entries with name, summary, dataFormat and reportTypes. " +
+    "OUTPUT: list tier = name, summary, dataFormat (+ reportTypes when unscoped); detail tier = name, full description, dataFormat, reportTypes, key-id slot info; report_types = per-type dimension/metric counts. " +
     "WHEN TO USE: ALWAYS before composing a custom gam_run_report — names are case-sensitive enums and must match " +
     "exactly. Reports accept at most 10 dimensions.",
   inputSchema: {
@@ -198,15 +198,8 @@ export const reportMetadataTool = defineTool({
     // so scoping hid the single most useful key-value dimension on the network.
     // An entry the caller cannot see is indistinguishable from one that does
     // not exist; an entry flagged "compatibility undeclared" can be tried.
-    let undeclared = 0;
     let matches = all.filter((e) => {
-      if (scope) {
-        if (!e.reportTypes) {
-          undeclared += 1;
-          return true;
-        }
-        if (!e.reportTypes.includes(scope)) return false;
-      }
+      if (scope && e.reportTypes && !e.reportTypes.includes(scope)) return false;
       if (format && e.dataFormat !== format) return false;
       if (search && !e.name.toLowerCase().includes(search) && !e.description.toLowerCase().includes(search)) return false;
       return true;
@@ -228,6 +221,8 @@ export const reportMetadataTool = defineTool({
     }
 
     const notes: string[] = [];
+    // counted AFTER the format/search filters — "of these" must describe the matches shown
+    const undeclared = scope ? matches.filter((e) => !e.reportTypes).length : 0;
     if (scope && undeclared > 0) {
       notes.push(
         `${undeclared} of these ${kind} declare no report-type compatibility in GAM's own schema (KEY_VALUES_SET, ` +

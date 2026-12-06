@@ -1,71 +1,64 @@
 {
+ "operations": [
+  "delete",
+  "list"
+ ],
  "networks": [
   "get",
   "getDefaultThirdPartyDataDeclaration",
   "list",
   "patch",
-  "provisionTestNetwork"
+  "provisionTestNetwork",
+  "runAvailabilityForecast",
+  "runDeliveryForecast",
+  "runTrafficData"
+ ],
+ "networks.roles": [
+  "get",
+  "list"
+ ],
+ "networks.adUnitSizes": [
+  "list"
  ],
  "networks.mobileCarriers": [
   "get",
   "list"
  ],
- "networks.companies": [
-  "batchCreate",
-  "batchUpdate",
-  "create",
-  "get",
-  "list",
-  "patch"
- ],
- "networks.cdnConfigs": [
-  "batchActivate",
+ "networks.proposalLineItems": [
   "batchArchive",
   "batchCreate",
-  "batchUpdate",
-  "create",
-  "get",
-  "list",
-  "patch"
- ],
- "networks.users": [
-  "get"
- ],
- "networks.liveStreamEventsByCustomAssetKey.adBreaks": [
-  "create",
-  "get",
-  "list"
- ],
- "networks.entitySignalsMappings": [
-  "batchCreate",
-  "batchUpdate",
-  "create",
-  "get",
-  "list",
-  "patch"
- ],
- "networks.contentLabels": [
-  "get",
-  "list"
- ],
- "networks.programmaticBuyers": [
-  "get",
-  "list"
- ],
- "networks.suggestedAdUnits": [
-  "batchApprove",
-  "get",
-  "list"
- ],
- "networks.applications": [
-  "batchArchive",
-  "batchCreate",
+  "batchPause",
+  "batchRelease",
+  "batchReserve",
+  "batchResume",
   "batchUnarchive",
   "batchUpdate",
   "create",
   "get",
   "list",
   "patch"
+ ],
+ "networks.creatives": [
+  "batchActivate",
+  "batchCreate",
+  "batchDeactivate",
+  "batchUpdate",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.adSpots": [
+  "batchCreate",
+  "batchUpdate",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.operations.reports.runs": [
+  "cancel",
+  "get"
  ],
  "networks.viewabilityProviders": [
   "batchCreate",
@@ -75,26 +68,15 @@
   "list",
   "patch"
  ],
- "networks.liveStreamEvents.adBreaks": [
-  "create",
-  "get",
-  "list"
- ],
- "networks.deviceCapabilities": [
-  "get",
-  "list"
- ],
- "networks.lineItems": [
-  "get",
-  "list"
- ],
- "networks.creativeSets": [
+ "networks.breakTemplates": [
+  "batchCreate",
+  "batchUpdate",
   "create",
   "get",
   "list",
   "patch"
  ],
- "networks.customFields": [
+ "networks.teams": [
   "batchActivate",
   "batchCreate",
   "batchDeactivate",
@@ -104,58 +86,9 @@
   "list",
   "patch"
  ],
- "networks.adRules": [
+ "networks.nativeStyles": [
   "batchActivate",
-  "batchCreate",
-  "batchDeactivate",
-  "batchDelete",
-  "batchUpdate",
-  "create",
-  "get",
-  "list",
-  "patch"
- ],
- "networks.browsers": [
-  "get",
-  "list"
- ],
- "networks.browserLanguages": [
-  "get",
-  "list"
- ],
- "networks.partners": [
-  "batchUpdate",
-  "get",
-  "list",
-  "patch"
- ],
- "networks.linkedDevices": [
-  "get",
-  "list"
- ],
- "networks.adUnitSizes": [
-  "list"
- ],
- "networks.privateAuctions": [
-  "create",
-  "get",
-  "list",
-  "patch"
- ],
- "networks.childPublishers": [
-  "batchCreate",
-  "batchReject",
-  "batchRenegotiateAgreements",
-  "batchResendInvitationEmails",
-  "batchUpdate",
-  "batchWithdraw",
-  "create",
-  "get",
-  "list",
-  "patch"
- ],
- "networks.daiAuthenticationKeys": [
-  "batchActivate",
+  "batchArchive",
   "batchCreate",
   "batchDeactivate",
   "batchUpdate",
@@ -164,9 +97,13 @@
   "list",
   "patch"
  ],
- "networks.deviceManufacturers": [
+ "networks.companies": [
+  "batchCreate",
+  "batchUpdate",
+  "create",
   "get",
-  "list"
+  "list",
+  "patch"
  ],
  "networks.orders": [
   "batchApprove",
@@ -190,11 +127,336 @@
   "get",
   "list"
  ],
+ "networks.contacts": [
+  "batchCreate",
+  "batchUpdate",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.deviceCapabilities": [
+  "get",
+  "list"
+ ],
+ "networks.proposals": [
+  "batchArchive",
+  "batchCreate",
+  "batchDiscardDraft",
+  "batchPause",
+  "batchPushToOrder",
+  "batchRedraft",
+  "batchRequestBuyerAccept",
+  "batchRequestBuyerReview",
+  "batchReserve",
+  "batchResume",
+  "batchTerminate",
+  "batchUnarchive",
+  "batchUpdate",
+  "create",
+  "fetchMarketplaceComments",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.browserLanguages": [
+  "get",
+  "list"
+ ],
+ "networks.mobileDeviceSubmodels": [
+  "get",
+  "list"
+ ],
+ "networks.users": [
+  "batchActivate",
+  "batchCreate",
+  "batchDeactivate",
+  "batchUpdate",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.bandwidthGroups": [
+  "get",
+  "list"
+ ],
+ "networks.browsers": [
+  "get",
+  "list"
+ ],
+ "networks.linkedDevices": [
+  "get",
+  "list"
+ ],
+ "networks.audienceSegments": [
+  "batchActivate",
+  "batchApprove",
+  "batchCreate",
+  "batchDeactivate",
+  "batchPopulate",
+  "batchReject",
+  "batchUpdate",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.reports": [
+  "create",
+  "get",
+  "list",
+  "patch",
+  "run"
+ ],
+ "networks.reports.results": [
+  "fetchRows"
+ ],
+ "networks.adUnits": [
+  "batchActivate",
+  "batchArchive",
+  "batchCreate",
+  "batchDeactivate",
+  "batchUpdate",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.thirdPartyCompanies": [
+  "get",
+  "list"
+ ],
+ "networks.audienceSegmentCategories": [
+  "get",
+  "list"
+ ],
+ "networks.labels": [
+  "batchActivate",
+  "batchCreate",
+  "batchDeactivate",
+  "batchUpdate",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
  "networks.placements": [
   "batchActivate",
   "batchArchive",
   "batchCreate",
   "batchDeactivate",
+  "batchUpdate",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.applications": [
+  "batchArchive",
+  "batchCreate",
+  "batchUnarchive",
+  "batchUpdate",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.adRules": [
+  "batchActivate",
+  "batchCreate",
+  "batchDeactivate",
+  "batchDelete",
+  "batchUpdate",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.creativeSets": [
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.cmsMetadataKeys": [
+  "batchActivate",
+  "batchDeactivate",
+  "get",
+  "list"
+ ],
+ "networks.pricingRules": [
+  "batchActivate",
+  "batchDeactivate",
+  "batchEnableTargetCpm",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.contentBundles": [
+  "batchActivate",
+  "batchDeactivate",
+  "get",
+  "list"
+ ],
+ "networks.exchangeBrands": [
+  "get",
+  "list"
+ ],
+ "networks.mobileDevices": [
+  "get",
+  "list"
+ ],
+ "networks.cmsMetadataValues": [
+  "batchActivate",
+  "batchDeactivate",
+  "get",
+  "list"
+ ],
+ "networks.mcmEarnings": [
+  "fetch"
+ ],
+ "networks.deviceCategories": [
+  "get",
+  "list"
+ ],
+ "networks.privateAuctions": [
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.webProperties.adReviewCenterAds": [
+  "batchAllow",
+  "batchApplyCustomLabels",
+  "batchBlock",
+  "fetchCustomLabels",
+  "search"
+ ],
+ "networks.childPublishers": [
+  "batchCreate",
+  "batchRenegotiateAgreements",
+  "batchResendInvitationEmails",
+  "batchUpdate",
+  "batchWithdraw",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.cdnConfigs": [
+  "batchActivate",
+  "batchArchive",
+  "batchCreate",
+  "batchUpdate",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.bidders": [
+  "get",
+  "list"
+ ],
+ "networks.changeEvents": [
+  "get",
+  "list"
+ ],
+ "networks.deviceManufacturers": [
+  "get",
+  "list"
+ ],
+ "networks.programmaticBuyers": [
+  "get",
+  "list"
+ ],
+ "networks.entitySignalsMappings": [
+  "batchCreate",
+  "batchUpdate",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.sites": [
+  "batchCreate",
+  "batchDeactivate",
+  "batchSubmitForApproval",
+  "batchUpdate",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.customFields": [
+  "batchActivate",
+  "batchCreate",
+  "batchDeactivate",
+  "batchUpdate",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.taxonomyCategories": [
+  "get",
+  "list"
+ ],
+ "networks.daiSessions": [
+  "get"
+ ],
+ "networks.creativeTemplates": [
+  "get",
+  "list"
+ ],
+ "networks.geoTargets": [
+  "get",
+  "list"
+ ],
+ "networks.exchangeAdvertisers": [
+  "get",
+  "list"
+ ],
+ "networks.contentLabels": [
+  "get",
+  "list"
+ ],
+ "networks.daiAuthenticationKeys": [
+  "batchActivate",
+  "batchCreate",
+  "batchDeactivate",
+  "batchUpdate",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.forecastAdjustments": [
+  "batchActivate",
+  "batchCreate",
+  "batchDeactivate",
+  "batchUpdate",
+  "calculateDailyAdOpportunityCounts",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.creativeWrappers": [
+  "batchActivate",
+  "batchCreate",
+  "batchDeactivate",
+  "batchUpdate",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.slates": [
+  "batchArchive",
+  "batchCreate",
+  "batchUnarchive",
   "batchUpdate",
   "create",
   "get",
@@ -215,9 +477,28 @@
   "get",
   "list"
  ],
- "networks.slates": [
+ "networks.yieldGroups": [
+  "batchActivate",
   "batchArchive",
   "batchCreate",
+  "batchDeactivate",
+  "batchUpdate",
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.lineItems": [
+  "batchActivate",
+  "batchArchive",
+  "batchCreate",
+  "batchDelete",
+  "batchPause",
+  "batchRelease",
+  "batchReserve",
+  "batchReserveAndOverbook",
+  "batchResume",
+  "batchResumeAndOverbook",
   "batchUnarchive",
   "batchUpdate",
   "create",
@@ -225,167 +506,41 @@
   "list",
   "patch"
  ],
- "networks.bandwidthGroups": [
-  "get",
-  "list"
- ],
- "networks.geoTargets": [
-  "get",
-  "list"
- ],
- "networks.roles": [
-  "get",
-  "list"
- ],
- "networks.thirdPartyCompanies": [
-  "get",
-  "list"
- ],
- "networks.sites": [
-  "batchCreate",
-  "batchDeactivate",
-  "batchSubmitForApproval",
-  "batchUpdate",
-  "create",
-  "get",
-  "list",
-  "patch"
- ],
- "networks.liveStreamEventsByAssetKey.adBreaks": [
-  "create",
-  "delete",
-  "get",
-  "list",
-  "patch"
- ],
- "networks.customTargetingValues": [
+ "networks.lineItems.creatives": [
   "batchActivate",
   "batchCreate",
   "batchDeactivate",
+  "batchDelete",
   "batchUpdate",
-  "create",
-  "get",
-  "list",
-  "patch"
- ],
- "networks.reports": [
   "create",
   "get",
   "list",
   "patch",
-  "run"
+  "preview"
  ],
- "networks.reports.results": [
-  "fetchRows"
+ "networks.targetingPreset": [
+  "batchDeactivate"
  ],
- "networks.adSpots": [
-  "batchCreate",
-  "batchUpdate",
-  "create",
-  "get",
-  "list",
-  "patch"
- ],
- "networks.mobileDeviceSubmodels": [
+ "networks.lineItemTemplates": [
   "get",
   "list"
- ],
- "networks.audienceSegments": [
-  "get",
-  "list"
- ],
- "networks.content": [
-  "get",
-  "list"
- ],
- "networks.targetingPresets": [
-  "batchCreate",
-  "batchUpdate",
-  "create",
-  "get",
-  "list",
-  "patch"
- ],
- "networks.privateAuctionDeals": [
-  "create",
-  "get",
-  "list",
-  "patch"
- ],
- "networks.cmsMetadataValues": [
-  "batchActivate",
-  "batchDeactivate",
-  "get",
-  "list"
- ],
- "networks.creativeWrappers": [
-  "batchActivate",
-  "batchCreate",
-  "batchDeactivate",
-  "batchUpdate",
-  "create",
-  "get",
-  "list",
-  "patch"
  ],
  "networks.richMediaAdsCompanies": [
   "get",
   "list"
  ],
- "networks.operatingSystemVersions": [
-  "get",
-  "list"
- ],
- "networks.operations.reports.runs": [
-  "cancel",
-  "get"
- ],
- "networks.mcmEarnings": [
-  "fetch"
- ],
- "networks.creativeTemplates": [
-  "get",
-  "list"
- ],
- "networks.contentBundles": [
-  "batchActivate",
-  "batchDeactivate",
-  "get",
-  "list"
- ],
- "networks.mobileDevices": [
-  "get",
-  "list"
- ],
- "networks.nativeStyles": [
-  "batchActivate",
-  "batchArchive",
+ "networks.trafficForecastSegments": [
   "batchCreate",
-  "batchDeactivate",
-  "batchUpdate",
-  "get",
-  "list"
- ],
- "networks.adUnits": [
-  "batchActivate",
-  "batchArchive",
-  "batchCreate",
-  "batchDeactivate",
   "batchUpdate",
   "create",
   "get",
   "list",
   "patch"
  ],
- "networks.labels": [
-  "batchActivate",
-  "batchCreate",
-  "batchDeactivate",
-  "batchUpdate",
-  "create",
+ "networks.suggestedAdUnits": [
+  "batchApprove",
   "get",
-  "list",
-  "patch"
+  "list"
  ],
  "networks.daiEncodingProfiles": [
   "batchActivate",
@@ -397,7 +552,33 @@
   "list",
   "patch"
  ],
- "networks.teams": [
+ "networks.adCategories": [
+  "get",
+  "list"
+ ],
+ "networks.privateAuctionDeals": [
+  "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.yieldPartners": [
+  "get",
+  "list"
+ ],
+ "networks.operatingSystems": [
+  "get",
+  "list"
+ ],
+ "networks.operatingSystemVersions": [
+  "get",
+  "list"
+ ],
+ "networks.content": [
+  "get",
+  "list"
+ ],
+ "networks.customTargetingValues": [
   "batchActivate",
   "batchCreate",
   "batchDeactivate",
@@ -407,18 +588,16 @@
   "list",
   "patch"
  ],
- "networks.taxonomyCategories": [
-  "get",
-  "list"
- ],
- "networks.operatingSystems": [
-  "get",
-  "list"
- ],
- "networks.contacts": [
+ "networks.targetingPresets": [
   "batchCreate",
   "batchUpdate",
   "create",
+  "get",
+  "list",
+  "patch"
+ ],
+ "networks.partners": [
+  "batchUpdate",
   "get",
   "list",
   "patch"
@@ -435,27 +614,5 @@
   "get",
   "list",
   "patch"
- ],
- "networks.webProperties.adReviewCenterAds": [
-  "batchAllow",
-  "batchBlock",
-  "search"
- ],
- "networks.deviceCategories": [
-  "get",
-  "list"
- ],
- "networks.targetingPreset": [
-  "batchDeactivate"
- ],
- "networks.cmsMetadataKeys": [
-  "batchActivate",
-  "batchDeactivate",
-  "get",
-  "list"
- ],
- "operations": [
-  "delete",
-  "list"
  ]
 }

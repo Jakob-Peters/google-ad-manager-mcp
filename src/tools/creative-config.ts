@@ -6,7 +6,7 @@ import { defineRestListTool } from "./rest-list.js";
 /**
  * V2-P1 gam_creative_config (UI: Delivery → Native, creative sets/wrappers)
  * · gam_programmatic_buyers (buyer identity behind deals)
- * · gam_ad_review_center (UI: Brand safety → Ad review centre, read-only).
+ * · gam_ad_review_center (UI: Brand safety → Ad review center, read-only).
  */
 
 interface RestCreativeSet { name?: string; displayName?: string; masterCreative?: string; companionCreatives?: string[]; updateTime?: string }
@@ -41,7 +41,7 @@ export const creativeConfigTool = defineRestListTool<CreativeConfigRaw, Record<s
   name: "gam_creative_config",
   description:
     "MODE: read-only. Creative DELIVERY configuration. kind=native_styles (UI: **Delivery → Native**) — native " +
-    "templates with size, creative template, targeting presence and whether HTML/CSS snippets are set; " +
+    "styles (the HTML/CSS look of a native format for targeted inventory) with size, parent creative template id, targeting presence and whether HTML/CSS snippets are set; " +
     "kind=wrappers — creative wrappers (tracking HTML/AMP injected around creatives, their label, ordering and " +
     "type); kind=sets — creative sets pairing a master creative with companions (video companion setups). " +
     "OUTPUT: config rows. WHEN TO USE: 'why is extra tracking on this creative' (wrappers), native format " +
@@ -117,6 +117,18 @@ interface RestProgrammaticBuyer {
   preferredDealsEnabled?: boolean;
   programmaticGuaranteedEnabled?: boolean;
 }
+interface RestBidder {
+  name?: string;
+  displayName?: string;
+  buyerTypes?: string[];
+}
+// also covers ExchangeAdvertiser (name, displayName, status)
+interface RestExchangeBrand {
+  name?: string;
+  displayName?: string;
+  status?: string;
+  exchangeAdvertiser?: string;
+}
 interface RestPartner {
   name?: string;
   displayName?: string;
@@ -128,22 +140,60 @@ interface RestPartner {
   updateTime?: string;
 }
 
-export const programmaticBuyersTool = defineRestListTool<RestProgrammaticBuyer & RestPartner, Record<string, unknown>>({
+const BUYER_RESOURCES = {
+  buyers: "programmaticBuyers",
+  partners: "partners",
+  bidders: "bidders",
+  exchange_advertisers: "exchangeAdvertisers",
+  exchange_brands: "exchangeBrands",
+} as const;
+type BuyerKind = keyof typeof BUYER_RESOURCES;
+const buyerKind = (args: Record<string, unknown>) => ((args.kind as BuyerKind | undefined) ?? "buyers");
+
+export const programmaticBuyersTool = defineRestListTool<RestProgrammaticBuyer & RestPartner & RestBidder & RestExchangeBrand, Record<string, unknown>>({
   name: "gam_programmatic_buyers",
   description:
     "MODE: read-only. Who is buying programmatically. kind=buyers lists PROGRAMMATIC BUYERS — buyer account id, " +
-    "parent account, agency flag, and whether preferred deals / programmatic guaranteed are enabled for them " +
-    "(UI: Delivery → **Bidders**, buyer side); kind=partners lists partner companies with credit status. " +
-    "OUTPUT: buyer or partner rows. WHEN TO USE: resolving the buyerAccountId seen on private auction deals " +
-    "(gam_private_auctions) and proposals (gam_find_proposals) to a real buyer name; deal-desk questions.",
+    "parent account, agency flag, and whether preferred deals / programmatic guaranteed are enabled for them; " +
+    "kind=bidders lists the BIDDERS (UI: Delivery → **Bidders**) with their buyer types (AUTHORIZED_BUYER / OPEN_BIDDER / " +
+    "HEADER_BIDDER / SDK_BIDDER); kind=exchange_advertisers and kind=exchange_brands list the Ad Exchange advertisers and " +
+    "their brands (pass exchange_advertiser_id to get one advertiser's brands); kind=partners lists publishing partners (companies you share inventory and revenue with), with contact details and credit status. " +
+    "OUTPUT: rows per kind. WHEN TO USE: resolving the buyerAccountId on private auction deals (gam_private_auctions) and " +
+    "proposals (gam_find_proposals), the bidder ids on pricing rules and the BIDDER_ID report dimension, and the exchange " +
+    "advertiser/brand ids on pricing rules (gam_pricing_rules) to real names; deal-desk questions.",
   inputSchema: {
-    kind: z.enum(["buyers", "partners"]).optional().describe("Default buyers."),
+    kind: z.enum(["buyers", "bidders", "exchange_advertisers", "exchange_brands", "partners"]).optional().describe("Default buyers."),
     search: z.string().optional().describe("Substring match on the display name."),
+    exchange_advertiser_id: z.string().regex(/^\d+$/).optional().describe("kind=exchange_brands: only this exchange advertiser's brands."),
+    buyer_type: z
+      .enum(["AUTHORIZED_BUYER", "OPEN_BIDDER", "HEADER_BIDDER", "SDK_BIDDER"])
+      .optional()
+      .describe("kind=bidders: only bidders of this type."),
   },
   defaultLimit: 50,
-  resource: (ctx) => (ctx.args.kind === "partners" ? "partners" : "programmaticBuyers"),
-  filter: (ctx) => (ctx.args.search ? contains("displayName", ctx.args.search as string) : undefined),
+  resource: (ctx) => BUYER_RESOURCES[buyerKind(ctx.args)],
+  filter: (ctx) =>
+    and(
+      ctx.args.search ? contains("displayName", ctx.args.search as string) : undefined,
+      buyerKind(ctx.args) === "exchange_brands" && ctx.args.exchange_advertiser_id
+        ? cond("exchangeAdvertiser", "=", `networks/${ctx.networkCode}/exchangeAdvertisers/${ctx.args.exchange_advertiser_id as string}`)
+        : undefined,
+    ) || undefined,
+  // buyerTypes is a repeated field the list filter does not accept — narrowed per page
+  postFilter: (row, ctx) => ((row.buyerTypes as string[] | undefined) ?? []).includes(ctx.args.buyer_type as string),
+  postFilterActive: (ctx) => buyerKind(ctx.args) === "bidders" && Boolean(ctx.args.buyer_type),
+  postFilterLabel: "buyer_type",
+  ignoredInputs: (ctx) => [
+    ...(ctx.args.exchange_advertiser_id && buyerKind(ctx.args) !== "exchange_brands" ? ["exchange_advertiser_id (only applies to kind=exchange_brands)"] : []),
+    ...(ctx.args.buyer_type && buyerKind(ctx.args) !== "bidders" ? ["buyer_type (only applies to kind=bidders)"] : []),
+  ],
   row: (raw, ctx) => {
+    const kind = buyerKind(ctx.args);
+    if (kind === "bidders") return { id: idFromResourceName(raw.name), name: raw.displayName, buyerTypes: raw.buyerTypes ?? [] };
+    if (kind === "exchange_advertisers") return { id: idFromResourceName(raw.name), name: raw.displayName, status: raw.status };
+    if (kind === "exchange_brands") {
+      return { id: idFromResourceName(raw.name), name: raw.displayName, status: raw.status, exchangeAdvertiserId: idFromResourceName(raw.exchangeAdvertiser) };
+    }
     if (ctx.args.kind === "partners") {
       return {
         id: idFromResourceName(raw.name),
@@ -167,7 +217,7 @@ export const programmaticBuyersTool = defineRestListTool<RestProgrammaticBuyer &
       programmaticGuaranteedEnabled: raw.programmaticGuaranteedEnabled ?? false,
     };
   },
-  extra: (_rows, ctx) => ({ kind: (ctx.args.kind as string | undefined) ?? "buyers" }),
+  extra: (_rows, ctx) => ({ kind: buyerKind(ctx.args) }),
 });
 
 interface RestAdReviewCenterAd {
@@ -195,19 +245,19 @@ const PRODUCT_ALIAS: Record<(typeof PRODUCTS)[number], string> = {
 export const adReviewCenterTool = defineRestListTool<RestAdReviewCenterAd, Record<string, unknown>>({
   name: "gam_ad_review_center",
   description:
-    "MODE: read-only. UI: **Brand safety → Ad review centre**. The ads that actually ran on our inventory and " +
+    "MODE: read-only. UI: **Brand safety → Ad review center**. The ads that ran on this network's inventory and " +
     "their review state: ALLOWED / BLOCKED / UNREVIEWED, manual review statuses, product type and a preview " +
     "URL. Search by text on the ad or its destination URL, by buyer account, or by a time window. " +
-    "OUTPUT: ad rows. WHEN TO USE: brand-safety questions — 'what ran on our sites', 'is this advertiser " +
+    "OUTPUT: ad rows. WHEN TO USE: brand-safety questions — 'what ran on my sites', 'is this advertiser " +
     "blocked', reviewing what needs a decision. READ-ONLY: allowing or blocking an ad is a write and is not " +
     "exposed by this server.",
   inputSchema: {
     product: z.enum(PRODUCTS).optional().describe("Which web property to search. Default DISPLAY."),
-    status: z.enum(["ALLOWED", "BLOCKED", "UNREVIEWED"]).optional(),
+    status: z.enum(["ALLOWED", "BLOCKED", "UNREVIEWED"]).optional().describe("Only ads with this review status: ALLOWED (explicitly allowed), BLOCKED (explicitly blocked), UNREVIEWED (serving by default, not yet reviewed). Applies only to properties without Manual Creative Review; on those, read manualReviewStatuses in the output."),
     search_text: z.string().optional().describe("Match text on the ad or in its destination URL."),
-    buyer_account_id: z.string().optional(),
-    start_time: z.string().optional().describe("RFC3339 lower bound, e.g. 2026-08-01T00:00:00Z."),
-    end_time: z.string().optional().describe("RFC3339 upper bound."),
+    buyer_account_id: z.string().optional().describe("Only creatives from this buyer account (gam_programmatic_buyers)."),
+    start_time: z.string().optional().describe("RFC3339 inclusive lower bound, e.g. 2026-08-01T00:00:00Z."),
+    end_time: z.string().optional().describe("RFC3339 exclusive upper bound."),
   },
   defaultLimit: 50,
   // custom :search verb, not a plain list — parent is the web property alias

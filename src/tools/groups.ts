@@ -73,6 +73,7 @@ export const TOOL_GROUPS: Readonly<Record<string, ToolGroup>> = {
   gam_find_proposals: "read",
   gam_get_proposal: "read",
   gam_private_auctions: "read",
+  gam_pricing_rules: "read",
   gam_yield_groups: "read",
   gam_programmatic_buyers: "read",
 

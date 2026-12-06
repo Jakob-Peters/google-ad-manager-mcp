@@ -4,7 +4,7 @@ import { restGet, restListAll, idFromResourceName } from "../gam/rest/client.js"
 import { cond } from "../gam/rest/filter.js";
 import { networkMeta } from "../gam/network-meta.js";
 import { pqlSelect } from "../gam/soap/pql.js";
-import { getAvailabilityForecastById } from "../gam/soap/forecast.js";
+import { getAvailabilityForecastById } from "../gam/rest/forecast.js";
 import { toNum, capped } from "../gam/shape.js";
 import { creativeFlagMeaning } from "../gam/flags.js";
 import { fetchLicas, fetchCreatives, type CreativeRow } from "./creatives-lica.js";
@@ -74,10 +74,44 @@ const BLOCKING_ORDER_STATUS: Record<string, string> = {
   DRAFT: "the order is still a draft",
   PENDING_APPROVAL: "the order is awaiting approval",
   DISAPPROVED: "the order was disapproved",
-  PAUSED: "the order is paused (pauses every line item in it)",
+  PAUSED: "the order is paused (PAUSED is a legacy order state — also check the line items' own status)",
   CANCELED: "the order is canceled",
   DELETED: "the order is deleted",
 };
+
+/**
+ * Lifecycle / order-state FAILs are GAM's CURRENT state (paused, archived, canceled…): an item paused
+ * today cannot serve now, whatever it delivered yesterday. Only inferred FAILs (creatives, flight) are
+ * contradicted by recent delivery — those cap the verdict at IMPAIRED with the evidence named.
+ */
+export function lineItemVerdict(
+  fails: Check[],
+  warns: Check[],
+  deliveredLast7Days: number | undefined, // undefined = GAM returned no 7-day series
+): { verdict: "BROKEN" | "IMPAIRED" | "HEALTHY"; contradictions: string[] } {
+  const servingNow = deliveredLast7Days !== undefined && deliveredLast7Days > 0;
+  const unknown = deliveredLast7Days === undefined;
+  const definitive = fails.filter((c) => c.check === "lifecycle" || c.check === "order_state");
+  const soft = fails.filter((c) => !definitive.includes(c));
+  // an inferred failure only escalates to BROKEN when recent delivery is KNOWN to be zero
+  const verdict =
+    definitive.length > 0 || (soft.length > 0 && !servingNow && !unknown)
+      ? "BROKEN"
+      : fails.length + warns.length > 0
+        ? "IMPAIRED"
+        : "HEALTHY";
+  const contradictions =
+    definitive.length === 0 && soft.length > 0 && (servingNow || unknown)
+      ? soft.map((c) =>
+          unknown
+            ? `check '${c.check}' failed (${c.detail}) but GAM returned no 7-day delivery series, so whether it is still ` +
+              `serving is unknown — capped at IMPAIRED, verify with a report before escalating`
+            : `check '${c.check}' failed (${c.detail}) but this line item delivered ${deliveredLast7Days!.toLocaleString("en-US")} ` +
+              `impressions in the last 7 days — capped at IMPAIRED, verify before escalating`,
+        )
+      : [];
+  return { verdict, contradictions };
+}
 
 function checkLifecycle(li: RestLineItemFull): Check {
   if (li.archived) return { check: "lifecycle", status: "FAIL", detail: "line item is archived — it cannot serve" };
@@ -424,18 +458,20 @@ async function contentionCheck(networkCode: string, lineItemId: string, li: Rest
 export const diagnoseLineItemTool = defineTool({
   name: "gam_diagnose_line_item",
   description:
-    "MODE: read-only, composite. UI: **Delivery → Delivery tools**. One-call troubleshooting of 'why is this line item not delivering (properly)': " +
+    "MODE: read-only, composite. UI: **Delivery → Line items**. One-call troubleshooting of 'why is this line item not delivering (properly)': " +
     "lifecycle status, flight window, order approval state, creative associations + expected-size coverage, " +
     "targeting presence, pacing verdict, and who changed it in the last 7 days. Pass include_forecast=true to " +
     "also run an inventory/contention forecast (costs forecast quota; READY/DELIVERING/DELIVERY_EXTENDED items only). " +
-    "OUTPUT: verdict (BROKEN = a cannot-serve blocker exists, IMPAIRED = warnings only, HEALTHY) + likely_causes + " +
-    "per-check detail + checks_skipped when sub-lookups failed. " +
+    "OUTPUT: verdict (BROKEN = a cannot-serve blocker (lifecycle/order state), or failed checks with no delivery in the " +
+    "last 7 days; IMPAIRED = warnings, or failed checks contradicted by recent delivery — see contradictions; HEALTHY) " +
+    "+ delivered (lifetime, last 7 days, dated dailyDelivery) + likely_causes + per-check detail + checks_skipped " +
+    "when sub-lookups failed. " +
     "WHEN TO USE: any 'line item X is not serving / under-delivering, why?' question. For deeper follow-ups use " +
     "gam_get_line_item, gam_line_item_creatives, gam_check_pacing, gam_change_history.",
   inputSchema: {
     line_item_id: z.string().regex(/^\d+$/).describe("The GAM line item id."),
     include_forecast: z.boolean().optional().describe("Also run a contention forecast (default false — uses forecast quota)."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -454,7 +490,7 @@ export const diagnoseLineItemTool = defineTool({
         ? restGet(`networks/${networkCode}/orders/${orderId}`, networkCode).then((o) => o as RestOrder).catch(() => undefined)
         : Promise.resolve(undefined),
       fetchLicas(networkCode, Number(lineItemId)).catch(() => undefined),
-      networkMeta(networkCode).catch(() => ({ timeZoneId: "Europe/Berlin", rootAdUnitId: undefined })),
+      networkMeta(networkCode).catch(() => ({ timeZoneId: "UTC", rootAdUnitId: undefined, tzAssumed: true })),
     ]);
 
     // join creatives for effective serving sizes (LICA sizes report what can serve)
@@ -504,28 +540,24 @@ export const diagnoseLineItemTool = defineTool({
     // judgement rests on, and refuse to call something BROKEN when it is
     // demonstrably serving. `pacing` already holds GAM's own last-7-days
     // delivery array — this used to be computed and then discarded, which is
-    // how an 828k-impression deal got reported as BROKEN with no figures in
-    // the payload to contradict it.
+    // how a high-volume deal got reported as BROKEN with no figures in the
+    // payload to contradict it. GAM does not always return the series; when it
+    // is missing, recent delivery is UNKNOWN, never zero.
     const recent = pacing.dailyDelivery ?? [];
-    const deliveredLast7Days = recent.reduce((sum, d) => sum + (Number.isFinite(d.units) ? d.units : 0), 0);
+    const deliveredLast7Days =
+      recent.length > 0 ? recent.reduce((sum, d) => sum + (Number.isFinite(d.units) ? d.units : 0), 0) : undefined;
     const evidence = {
       lifetimeDelivered: pacing.delivered,
-      deliveredLast7Days,
+      deliveredLast7Days: deliveredLast7Days ?? null,
+      ...(deliveredLast7Days === undefined
+        ? { deliveredLast7DaysNote: "GAM returned no 7-day delivery series for this line item; recent delivery is unknown, not zero" }
+        : {}),
       // dated, newest last, ending yesterday in network time
       dailyDelivery: recent,
       ...(recent.length > 0 ? { deliveryWindow: { start: recent[0]!.date, end: recent.at(-1)!.date } } : {}),
     };
 
-    const servingNow = deliveredLast7Days > 0;
-    const verdict = fails.length > 0 && !servingNow ? "BROKEN" : fails.length + warns.length > 0 ? "IMPAIRED" : "HEALTHY";
-    const contradictions =
-      fails.length > 0 && servingNow
-        ? fails.map(
-            (c) =>
-              `check '${c.check}' failed (${c.detail}) but this line item delivered ${deliveredLast7Days.toLocaleString("en-US")} ` +
-              `impressions in the last 7 days — capped at IMPAIRED, verify before escalating`,
-          )
-        : [];
+    const { verdict, contradictions } = lineItemVerdict(fails, warns, deliveredLast7Days);
 
     return {
       networkCode,
@@ -539,6 +571,7 @@ export const diagnoseLineItemTool = defineTool({
       delivered: evidence,
       ...(contradictions.length > 0 ? { contradictions } : {}),
       ...(skipped.length > 0 ? { checks_skipped: skipped, note: "some checks could not run — the verdict covers the checks that did" } : {}),
+      ...("tzAssumed" in meta ? { defaults_applied: ["network time zone lookup failed → assumed UTC for dates"] } : {}),
       likely_causes: [...fails, ...warns].map((c) => c.detail),
       checks,
     };
@@ -557,7 +590,7 @@ const ORDER_PACING_FIELDS =
 export const diagnoseOrderTool = defineTool({
   name: "gam_diagnose_order",
   description:
-    "MODE: read-only, composite. UI: **Delivery → Orders / Delivery tools**. One-call troubleshooting of a whole ORDER: approval/lifecycle state, per-line-" +
+    "MODE: read-only, composite. UI: **Delivery → Orders**. One-call troubleshooting of a whole ORDER: approval/lifecycle state, per-line-" +
     "item pacing verdict summary (AHEAD/ON_PACE/BEHIND/AT_RISK/…), missing-creatives count, the worst problem " +
     "items, and who changed the order in the last 7 days. " +
     "OUTPUT: verdict (BROKEN = the order itself cannot serve, IMPAIRED = items under-delivering or missing " +
@@ -566,7 +599,7 @@ export const diagnoseOrderTool = defineTool({
     "Per-line-item depth: gam_diagnose_line_item.",
   inputSchema: {
     order_id: z.string().regex(/^\d+$/).describe("The GAM order id."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -583,7 +616,7 @@ export const diagnoseOrderTool = defineTool({
         maxItems: 200,
         params: { $fields: `nextPageToken,totalSize,lineItems(${ORDER_PACING_FIELDS})` },
       }).catch(() => undefined),
-      networkMeta(networkCode).catch(() => ({ timeZoneId: "Europe/Berlin", rootAdUnitId: undefined })),
+      networkMeta(networkCode).catch(() => ({ timeZoneId: "UTC", rootAdUnitId: undefined, tzAssumed: true })),
     ]);
 
     const checks: Check[] = [checkOrder(order)];
@@ -663,6 +696,8 @@ export const diagnoseOrderTool = defineTool({
     const fails = checks.filter((c) => c.status === "FAIL");
     const warns = checks.filter((c) => c.status === "WARN");
     const verdict = fails.length > 0 ? "BROKEN" : warns.length > 0 ? "IMPAIRED" : "HEALTHY";
+    // a HEALTHY verdict over checks that never ran must say so (mirrors gam_diagnose_line_item)
+    const orderSkipped = checks.filter((c) => c.status === "SKIPPED").map((c) => c.check);
     const problemRows = pacingRows
       .filter(
         (r) =>
@@ -693,6 +728,8 @@ export const diagnoseOrderTool = defineTool({
       orderName: order.displayName,
       orderStatus: order.status,
       verdict,
+      ...(orderSkipped.length > 0 ? { checks_skipped: orderSkipped, note: "some checks could not run — the verdict covers the checks that did" } : {}),
+      ...("tzAssumed" in meta ? { defaults_applied: ["network time zone lookup failed → assumed UTC for dates"] } : {}),
       likely_causes: [...fails, ...warns].map((c) => c.detail),
       checks,
       ...(problems.items.length > 0

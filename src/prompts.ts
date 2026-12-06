@@ -37,7 +37,7 @@ export const PROMPTS: GamPrompt[] = [
   {
     name: "yesterday-performance",
     title: "Yesterday's performance",
-    description: "Revenue, impressions and eCPM for yesterday, by ad unit or by advertiser/order/line item.",
+    description: "Revenue and impressions for yesterday by ad unit, or revenue, impressions and eCPM by advertiser/order/line item.",
     argsSchema: { breakdown: z.string().optional().describe("'ad_unit' (default) or 'delivery' for advertiser/order/line item.") },
     build: (a) =>
       `Report yesterday's performance, broken down by ${a.breakdown === "delivery" ? "advertiser, order and line item" : "ad unit"}.\n\n` +
@@ -94,7 +94,7 @@ export const PROMPTS: GamPrompt[] = [
   {
     name: "ad-speed",
     title: "Ad speed check",
-    description: "Page and creative latency buckets — how fast ads request and load.",
+    description: "Page latency buckets: DOM load → GPT tag load, and tag load → first ad request.",
     argsSchema: { date_range: z.string().optional().describe("Relative range, e.g. YESTERDAY (default) or LAST_7_DAYS.") },
     build: (a) =>
       `Report ad speed for ${a.date_range ?? "YESTERDAY"}.\n\n` +

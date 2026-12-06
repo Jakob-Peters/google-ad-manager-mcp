@@ -4,6 +4,7 @@ import { GamError, translateError } from "../errors.js";
 import { log } from "../../log.js";
 import { loadVocabulary, nearestNames } from "../report-vocabulary.js";
 import { describeDefinition } from "./report-filter.js";
+import { cond } from "./filter.js";
 
 /**
  * Interactive Reports engine (REST): create → run (LRO) → poll → fetchRows.
@@ -68,18 +69,35 @@ export interface ReportTable {
 }
 
 const MAX_DIMENSIONS = 10;
-// Money classification (R1 fix): METRICS ONLY (dimension ids like KEY_VALUES_ID must
-// never be converted), token-boundary matching, with verified non-money exclusions:
-// REVENUE_VERIFICATION_* are counts/ids; *_PERCENT_* are ratios.
+// Classification comes from GAM's OWN declared data format in the pinned catalog
+// ("Data format: `MONEY`"). Name regexes got 6 money metrics wrong (4
+// REVENUE_VERIFICATION_* revenues left in micros, AD_EXCHANGE_LIFT and a mediation
+// eCPM divided by 1e6) and summed non-additive metrics (UNIQUE_VISITORS,
+// *_PER_*, REACH_IMPRESSIONS). The regexes remain only as the fallback for a
+// name the catalog does not know (deprecated aliases GAM normalises).
+// METRICS ONLY — dimension ids like KEY_VALUES_ID must never be converted.
 const MONEY_TOKEN = /(^|_)(REVENUE|ECPM|CPM|CPC|CPD|COST|SPEND|EARNINGS|PAYMENT|LIFT)(_|$)/;
 const NOT_MONEY = /REVENUE_VERIFICATION|PERCENT/;
+let metricFormats: Map<string, string | undefined> | undefined;
+function metricFormat(name: string): string | undefined {
+  metricFormats ??= new Map(loadVocabulary("metrics").map((e) => [e.name, e.dataFormat]));
+  return metricFormats.get(name);
+}
 
-function isMoneyMetric(name: string): boolean {
+export function isMoneyMetric(name: string): boolean {
+  const format = metricFormat(name);
+  if (format) return format === "MONEY";
   return MONEY_TOKEN.test(name) && !NOT_MONEY.test(name);
 }
 
-/** Rates/averages/shares must never be naively summed. */
-const NON_SUMMABLE = /RATE|CTR|PERCENT|AVERAGE|ECPM|SHARE|RATIO|DISTRIBUTION|VIEWABLE_TIME/;
+/** Rates/averages/shares/uniques must never be naively summed. */
+const NON_SUMMABLE = /RATE|CTR|PERCENT|AVERAGE|ECPM|CPM|SHARE|RATIO|DISTRIBUTION|VIEWABLE_TIME|UNIQUE|_PER_|REACH|FREQUENCY|INDEX|ROAS/;
+export function isSummable(name: string): boolean {
+  if (NON_SUMMABLE.test(name)) return false;
+  const format = metricFormat(name);
+  // only counts and money add up across rows; DOUBLE/PERCENT are ratios, times or indices
+  return format === undefined || format === "INTEGER" || format === "MONEY";
+}
 
 /**
  * Totals over the fetched rows: sums for summable metrics, plus weighted
@@ -89,7 +107,7 @@ const NON_SUMMABLE = /RATE|CTR|PERCENT|AVERAGE|ECPM|SHARE|RATIO|DISTRIBUTION|VIE
  *   FILL_RATE = Σ(FILL_RATE × AD_REQUESTS) / Σ AD_REQUESTS
  * Anything else non-summable is reported as "not derivable client-side".
  */
-function computeTotals(metrics: string[], dimCount: number, rows: ReportTable["rows"]): Record<string, number | string> {
+export function computeTotals(metrics: string[], dimCount: number, rows: ReportTable["rows"]): Record<string, number | string> {
   const sums = new Map<string, number>();
   const weighted = new Map<string, number>(); // Σ(rate × weight) for FILL_RATE-style
   const requestsIndex = metrics.indexOf("AD_REQUESTS");
@@ -97,7 +115,7 @@ function computeTotals(metrics: string[], dimCount: number, rows: ReportTable["r
     for (const [i, metric] of metrics.entries()) {
       const value = row[dimCount + i];
       if (typeof value !== "number") continue;
-      if (!NON_SUMMABLE.test(metric)) {
+      if (isSummable(metric)) {
         sums.set(metric, (sums.get(metric) ?? 0) + value);
       } else if (metric === "FILL_RATE") {
         const w = requestsIndex >= 0 ? row[dimCount + requestsIndex] : undefined;
@@ -123,7 +141,7 @@ function computeTotals(metrics: string[], dimCount: number, rows: ReportTable["r
     ) {
       totals[metric] =
         Math.round((sums.get("ACTIVE_VIEW_VIEWABLE_IMPRESSIONS")! / sums.get("ACTIVE_VIEW_MEASURABLE_IMPRESSIONS")!) * 1e4) / 1e4;
-    } else if (NON_SUMMABLE.test(metric)) {
+    } else if (!isSummable(metric)) {
       totals[metric] = "not derivable client-side (needs component metrics)";
     }
   }
@@ -160,6 +178,8 @@ function decodeValue(
   if (!value) return null;
   if (value.intValue !== undefined) {
     const n = Number(value.intValue);
+    // an int64 id beyond 2^53 would round silently — keep it as the digit string GAM sent
+    if (!isMetric && !Number.isSafeInteger(n)) return value.intValue;
     if (isMetric && isMoneyMetric(column)) {
       moneyNoted.add(column);
       return Math.round((n / 1e6) * 1e6) / 1e6; // micros → currency units, 6dp float-noise kill
@@ -390,17 +410,20 @@ async function findOrCreateScratchReport(
   displayName: string,
   reportDefinition: Record<string, unknown>,
 ): Promise<{ name: string; reused: boolean }> {
-  const cached = scratchCache.get(displayName);
+  // keyed per NETWORK: the same definition on the test network and production hashes identically,
+  // and a shared key returned the other network's report (and rows) silently
+  const cacheKey = `${networkCode}|${displayName}`;
+  const cached = scratchCache.get(cacheKey);
   if (cached) return { name: cached, reused: true };
 
   try {
     const existing = (await restGet(`networks/${networkCode}/reports`, networkCode, {
-      filter: `displayName = "${displayName}"`,
+      filter: cond("displayName", "=", displayName),
       pageSize: 2,
     })) as { reports?: Array<{ name?: string }> };
     const hit = existing.reports?.find((r) => r.name);
     if (hit?.name) {
-      scratchCache.set(displayName, hit.name);
+      scratchCache.set(cacheKey, hit.name);
       return { name: hit.name, reused: true };
     }
   } catch (error) {
@@ -415,7 +438,7 @@ async function findOrCreateScratchReport(
     reportDefinition,
   })) as { name?: string };
   if (!created.name) throw new GamError(translateError("report create returned no resource name"));
-  scratchCache.set(displayName, created.name);
+  scratchCache.set(cacheKey, created.name);
   return { name: created.name, reused: false };
 }
 
@@ -611,16 +634,14 @@ async function explainIncompatibility(spec: RunReportSpec, original: unknown): P
   const bad: string[] = [];
   for (const metric of spec.metrics) {
     try {
-      await restPost(`networks/${spec.networkCode}/reports`, spec.networkCode, {
-        displayName: `${SCRATCH_PREFIX}probe/${definitionHash({ d: spec.dimensions, m: metric })}`,
-        reportDefinition: {
-          dimensions: spec.dimensions,
-          metrics: [metric],
-          reportType: spec.reportType ?? "HISTORICAL",
-          dateRange: spec.dateRange.relative
-            ? { relative: spec.dateRange.relative }
-            : { fixed: { startDate: isoDateStruct(spec.dateRange.start ?? ""), endDate: isoDateStruct(spec.dateRange.end ?? "") } },
-        },
+      // find-or-create: a bare POST left a duplicate probe report behind on every repeat
+      await findOrCreateScratchReport(spec.networkCode, `${SCRATCH_PREFIX}probe/${definitionHash({ d: spec.dimensions, m: metric })}`, {
+        dimensions: spec.dimensions,
+        metrics: [metric],
+        reportType: spec.reportType ?? "HISTORICAL",
+        dateRange: spec.dateRange.relative
+          ? { relative: spec.dateRange.relative }
+          : { fixed: { startDate: isoDateStruct(spec.dateRange.start ?? ""), endDate: isoDateStruct(spec.dateRange.end ?? "") } },
       });
       good.push(metric);
     } catch {

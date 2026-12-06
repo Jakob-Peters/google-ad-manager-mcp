@@ -11,13 +11,12 @@ import { defineTool } from "./registry.js";
  * A brand name was previously unanswerable in one call: you had to know to go
  * gam_companies → advertiser_id → gam_find_orders → gam_find_line_items, and
  * the obvious shortcut (gam_find_line_items(search="acme")) silently
- * under-scopes because it matches LINE ITEM NAMES only. Live proof: three
- * Acme orders exist; searching line items finds one, because the missed
- * order's line item is named "Mobile / desktop". The missed order was the one
- * that under-delivered by 17.7% and carried a makegood.
+ * under-scopes because it matches LINE ITEM NAMES only. For example, an
+ * advertiser can have three orders where a line-item search finds one, because
+ * the missed order's line item is named "Mobile / desktop".
  *
  * It also has to survive typos in GAM itself: an advertiser is spelled
- * "Haralt Hardware (#VD) (NP)". gam_find_orders emits its id, and a substring
+ * "Haralt Hardware". gam_find_orders emits its id, and a substring
  * search for "harald" cannot find it — one tool produces an id another tool's
  * search cannot resolve.
  */
@@ -75,11 +74,12 @@ export type MatchQuality = "exact" | "contains" | "near";
 function tokens(text: string): string[] {
   return text
     .toLowerCase()
-    .split(/[^a-z0-9æøå]+/)
+    .split(/[^\p{L}\p{N}]+/u)
     .filter((t) => t.length >= 2 && !STOP_TOKENS.has(t));
 }
 
-const STOP_TOKENS = new Set(["as", "a", "s", "the", "np", "aps", "ab", "og", "and"]);
+// articles and common legal-entity suffixes (A/S, ApS, AB, Ltd, Inc, GmbH, LLC…)
+const STOP_TOKENS = new Set(["a", "s", "the", "and", "as", "aps", "ab", "ltd", "inc", "llc", "gmbh", "co"]);
 
 /** Edit budget for a single word — longer words tolerate more. */
 function budgetFor(word: string): number {
@@ -133,7 +133,7 @@ export function matchQuality(query: string, name: string | undefined): { quality
  * near-match candidates have to be *fetched* before they can be ranked. A
  * shortened prefix is the cheap way to reach a trailing-character typo
  * ("harald" → "haral" reaches both "Harald" and "Harals") without pulling the
- * network's full 21,000-company list.
+ * network's full company list (tens of thousands on large networks).
  */
 export function searchStems(query: string): string[] {
   const q = query.toLowerCase().trim();
@@ -160,11 +160,11 @@ export const findAdvertiserTool = defineTool({
   name: "gam_find_advertiser",
   description:
     "MODE: read-only. UI: **Admin → Companies** + **Delivery → Orders**. START HERE for any question about a BRAND or ADVERTISER by name " +
-    "('how is Acme doing', 'what are we running for Harald Hardware'). Resolves the name to every matching " +
+    "('how is Acme doing', 'what are we running for Example Brand'). Resolves the name to every matching " +
     "advertiser company — including near-matches, because advertiser names in GAM contain typos — and returns " +
     "each one's ORDERS with delivery totals in a single call. " +
     "OUTPUT: `advertisers[]` with id, name, type, creditStatus, matchQuality (exact/contains/near), their orders " +
-    "(id, name, status, programmatic, dates, delivered) and a per-advertiser rollup. " +
+    "(id, name, status, programmatic, dates, delivered) and a per-advertiser rollup of LIFETIME delivered impressions/clicks across the listed orders (max 100 orders per advertiser; ordersTruncated when capped). " +
     "WHY NOT gam_find_line_items(search=…): that matches LINE ITEM names only, so it silently misses orders whose " +
     "line items are named generically ('Mobile / desktop') — it under-scopes without saying so. " +
     "NEXT: gam_find_line_items(order_id=…) for line items, gam_diagnose_order for health.",
@@ -172,8 +172,8 @@ export const findAdvertiserTool = defineTool({
     name: z.string().min(2).describe("Advertiser or brand name, as a human would say it."),
     include_orders: z.boolean().optional().describe("Attach each advertiser's orders (default true)."),
     include_archived_orders: z.boolean().optional().describe("Default false."),
-    max_advertisers: z.number().int().min(1).max(25).optional().describe("Advertisers to expand with orders (default 8)."),
-    network_code: z.string().optional(),
+    max_advertisers: z.number().int().min(1).max(25).optional().describe("Exact/substring matches to return (default 8); up to 5 spelling-variant matches are added on top."),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
@@ -216,7 +216,7 @@ export const findAdvertiserTool = defineTool({
         query,
         advertisers: [],
         note:
-          `no advertiser matches "${query}". Names in GAM often carry suffixes ((NP), (#FO), agency prefixes) — ` +
+          `no advertiser matches "${query}". Names in GAM may carry suffixes or agency prefixes from the network's own naming scheme — ` +
           `try a shorter fragment. If you have an advertiserId from gam_find_orders, resolve it directly with ` +
           `gam_companies(company_ids=[…]); ids always resolve even when the name is misspelled in GAM.`,
       };

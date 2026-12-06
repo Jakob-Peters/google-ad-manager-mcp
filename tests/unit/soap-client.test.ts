@@ -13,13 +13,13 @@ const { GamError } = await import("../../src/gam/errors.js");
 const OK_ENVELOPE = `<?xml version="1.0"?>
 <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
   <soap:Header>
-    <ResponseHeader xmlns="https://www.google.com/apis/ads/publisher/v202605">
+    <ResponseHeader xmlns="https://www.google.com/apis/ads/publisher/v202608">
       <requestId>abc123</requestId>
       <responseTime>142</responseTime>
     </ResponseHeader>
   </soap:Header>
   <soap:Body>
-    <getCurrentNetworkResponse xmlns="https://www.google.com/apis/ads/publisher/v202605">
+    <getCurrentNetworkResponse xmlns="https://www.google.com/apis/ads/publisher/v202608">
       <rval>
         <id>7</id>
         <displayName>Test Net</displayName>
@@ -62,11 +62,11 @@ describe("soapCall", () => {
     });
 
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(String(url)).toBe("https://ads.google.com/apis/ads/publisher/v202605/NetworkService");
+    expect(String(url)).toBe("https://ads.google.com/apis/ads/publisher/v202608/NetworkService");
     const sent = String((init as RequestInit).body);
     expect(sent).toContain("<ns1:networkCode>1111</ns1:networkCode>");
     expect(sent).toContain("<ns1:applicationName>google-ad-manager-mcp</ns1:applicationName>");
-    expect(sent).toContain('<getCurrentNetwork xmlns="https://www.google.com/apis/ads/publisher/v202605">');
+    expect(sent).toContain('<getCurrentNetwork xmlns="https://www.google.com/apis/ads/publisher/v202608">');
     expect((init as RequestInit).headers).toMatchObject({ Authorization: "Bearer test-token" });
 
     expect(result.requestId).toBe("abc123");

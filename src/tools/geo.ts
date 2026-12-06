@@ -48,12 +48,12 @@ export const geoLookupTool = defineTool({
   name: "gam_geo_lookup",
   description:
     "MODE: read-only. UI: geo targeting picker. Look up Google Ad Manager geo criteria IDs for geo targeting (forecasts, line items): " +
-    "countries, regions, municipalities, cities, districts, postal codes. Denmark, Sweden and Norway answer " +
-    "instantly from a local pack; ANY other country falls back to the live API automatically (pass a " +
-    "country_code outside DK/SE/NO, or live=true, to force it). IMPORTANT: names are ENGLISH ('Copenhagen', " +
+    "countries, regions, municipalities, cities, districts, postal codes. Countries covered by the bundled offline pack (data/geo-nordic.json: Denmark, Sweden, Norway) " +
+    "answer instantly from it; any other country is looked up live automatically (pass a country_code outside " +
+    "the pack, or live=true, to force it). IMPORTANT: names are ENGLISH ('Copenhagen', " +
     "not 'København'). " +
-    "OUTPUT: per search term, matches with {id, name, type, countryCode, targetable} and the source that " +
-    "answered it — pass ids into forecast geo targeting. " +
+    "OUTPUT: per search term, matches with {id, name, type, countryCode} plus canonical (offline pack) or parentGeoIds and " +
+    "targetable (live API), and the source that answered it — pass ids into forecast geo targeting. " +
     "WHEN TO USE: before any geo-targeted forecast; to resolve a location name to its GAM criteria id.",
   inputSchema: {
     search: z
@@ -64,17 +64,17 @@ export const geoLookupTool = defineTool({
       .string()
       .optional()
       .describe(
-        "Restrict to one location type. Matching ignores case and spacing, so both vocabularies work: the " +
+        "Restrict to one location type. Matching ignores case, spaces and underscores, so both vocabularies work: the " +
           "offline pack uses 'City'/'Postal Code', the live API uses 'CITY'/'STATE'/'AIRPORT'.",
       ),
     country_code: z
       .string()
       .regex(/^[A-Z]{2}$/)
       .optional()
-      .describe("Restrict to one country (CLDR region code, e.g. DK, SE, NO, DE). Outside DK/SE/NO this forces a live lookup."),
-    live: z.boolean().optional().describe("Force the live API lookup even when the offline Nordic pack has matches."),
+      .describe("Restrict to one country (CLDR region code, e.g. DE, US, DK). A country outside the offline pack forces a live lookup."),
+    live: z.boolean().optional().describe("Force the live API lookup even when the offline pack has matches."),
     limit: z.number().int().min(1).max(100).optional().describe("Max results per search term (default 10)."),
-    network_code: z.string().optional(),
+    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
   handler: async (args) => {
     const searches = args.search as string[];
@@ -91,7 +91,7 @@ export const geoLookupTool = defineTool({
       const matches = targets.filter(
         (t) =>
           t.name.toLowerCase().includes(needle) &&
-          (!type || t.type.toLowerCase() === type.toLowerCase()) &&
+          (!type || normalizeType(t.type) === normalizeType(type)) &&
           (!countryCode || t.countryCode === countryCode),
       );
       // exact name matches first, then shorter names (more specific search UX)
@@ -112,7 +112,7 @@ export const geoLookupTool = defineTool({
     const liveResults = new Map<string, unknown>();
     for (const term of needsLive) {
       try {
-        const { items, totalSize } = await restListAll<RestGeoTarget>(`networks/${networkCode}/geoTargets`, networkCode, "geoTargets", {
+        const { items, totalSize, exhausted } = await restListAll<RestGeoTarget>(`networks/${networkCode}/geoTargets`, networkCode, "geoTargets", {
           filter:
             and(
               contains("displayName", term),
@@ -137,10 +137,13 @@ export const geoLookupTool = defineTool({
               targetable: t.targetable,
             })),
             // the upstream total counts unfiltered rows — suppress it when filtering
-            { limit, total: wanted ? undefined : totalSize },
+            { limit, total: wanted ? undefined : totalSize, hasMore: !exhausted },
           ),
           source: "live_api" as const,
           ...(wanted ? { typeFilter: { applied: type, matchedClientSide: matched.length } } : {}),
+          ...(wanted && !exhausted
+            ? { note: `the type filter ran on the first ${items.length} name matches only — more ${type} matches may exist; narrow the search` }
+            : {}),
         });
       } catch (error) {
         liveResults.set(term, {
@@ -174,5 +177,5 @@ function normalizeType(value: string | undefined): string | undefined {
 }
 
 const GEO_NOTE =
-  "Names are English (Google geo data). DK/SE/NO answer from the offline pack; other countries are looked up live. " +
-  "`targetable: false` means the location exists but cannot be targeted.";
+  "Names are English (Google geo data). Countries in the offline pack answer from it; other countries are looked up live. " +
+  "On live rows, `targetable: false` means the location exists but cannot be targeted.";
