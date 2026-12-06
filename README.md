@@ -1,43 +1,126 @@
-# google-ad-manager-mcp
+<div align="center">
 
-An MCP server for the [Google Ad Manager](https://admanager.google.com) API. It gives Claude (or any MCP client) read access to a GAM network: reports, forecasts, line item and order troubleshooting, pacing, inventory, targeting, creatives, deals and change history.
+<img src="assets/banner.svg" alt="Google Ad Manager MCP" width="100%">
 
-**Read-only.** 55 tools that read, report and forecast. None of them creates, changes or deletes anything in your network (see [Safety](#safety)). Not affiliated with Google.
+<br>
 
-## Why REST and SOAP
+**An MCP server that gives Claude (or any MCP client) read access to a Google Ad Manager network.**
 
-Google's new [Ad Manager REST API](https://developers.google.com/ad-manager/api/beta/reference/rest) (`admanager.googleapis.com/v1`) is still in beta and does not cover everything yet. As of discovery revision 20261203 it handles forecasting, creatives, proposals, users and yield groups, but a few things are still SOAP-only:
+[![Version](https://img.shields.io/badge/version-0.2.0-4f8cff?style=flat-square)](CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-34c38f?style=flat-square)](LICENSE)
+[![Read-only](https://img.shields.io/badge/mode-read--only-0b1220?style=flat-square)](#safety)
+[![Tools](https://img.shields.io/badge/tools-55-4f8cff?style=flat-square)](#tools)
+[![MCP](https://img.shields.io/badge/MCP-compatible-7c5cff?style=flat-square)](https://modelcontextprotocol.io)
+[![Node](https://img.shields.io/badge/node-%E2%89%A522-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white)](tsconfig.json)
 
-- PQL, which also powers `gam_change_history`
-- ads.txt diagnostics
-- team memberships
-- forecasts and traffic data that target device categories: REST accepts the targeting but ignores it and returns run-of-network numbers
+[**Quick start**](#quick-start) ·
+[**What's new**](#whats-new-in-v020) ·
+[**Tools**](#tools) ·
+[**Why REST + SOAP**](#why-rest-and-soap) ·
+[**Deploy**](#remote-vercel) ·
+[**Changelog**](CHANGELOG.md)
 
-So this server is a hybrid. REST is used wherever it covers the job, pinned to a discovery revision, and SOAP (`v202608`) fills the gaps. The goal is to be REST-only: as Google moves each remaining service to REST, the matching tool moves over and its SOAP code is deleted. The latest round moved most reads off SOAP; see [CHANGELOG.md](CHANGELOG.md). A canary test (`npm run test:integration`) starts failing the day REST honours device categories, which is the signal to drop that fallback too.
+</div>
 
-## Setup
+---
 
-You need a Google Cloud service account with a JSON key, added in GAM under **Admin → Global settings → API access** (enable API access, then add the service account as a user with a role that can read what you need). Note your network code from the same page.
+Reports, forecasts, pacing, delivery diagnosis, inventory, targeting, creatives, deals and change history, in plain language. **55 read-only tools**: none of them creates, changes or deletes anything in your network.
+
+## What's new in v0.2.0
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**New tool: `gam_pricing_rules`**<br>
+Floors, targets and optimized CPMs per rule, and which inventory and demand they apply to. Pricing rules had no API before this.
+
+</td>
+<td width="50%" valign="top">
+
+**Most reads moved to REST**<br>
+Forecasts, traffic data, creatives, proposals, users and yield groups now run on REST (discovery rev 20261203). SOAP is upgraded to v202608 and kept only for the gaps.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**New catalogs**<br>
+Bidders, exchange advertisers and brands, Google ad categories, audience segment categories, video break templates and yield partners.
+
+</td>
+<td valign="top">
+
+**Richer data**<br>
+Viewable-impression forecasts, per-creative delivery, proposal line item pacing (last 7 days), deal floors and pricing-rule exemptions, 44 new report dimensions and 27 new metrics.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**Correctness fixes**<br>
+Report money and totals follow GAM's declared formats, pacing on view goals, daylight-saving dates, and safer diagnose verdicts.
+
+</td>
+<td valign="top">
+
+**Validated live**<br>
+A new `npm run sweep` calls every tool and every `kind` against a real network. Every tool and parameter description is checked against Google's docs.
+
+</td>
+</tr>
+</table>
+
+## Quick start
 
 ```sh
 git clone https://github.com/Jakob-Peters/google-ad-manager-mcp.git
 cd google-ad-manager-mcp
 npm install
-cp .env.example .env   # fill in GOOGLE_SERVICE_ACCOUNT_EMAIL, GOOGLE_PRIVATE_KEY, GOOGLE_AD_MANAGER_NETWORK_CODE
-npm test
+cp .env.example .env   # fill in the three GOOGLE_* values (see Setup)
+claude mcp add gam -- npx tsx "$PWD/src/server.ts"
 ```
 
-The server reads `.env` from its own directory. It starts and lists tools without credentials; tools return an actionable error until `.env` is filled in.
+Then ask Claude things like:
+
+> *"Why isn't line item 1234567 delivering?"*<br>
+> *"How did our ad units perform yesterday?"*<br>
+> *"Can we sell 2M 970x250 impressions in Germany next month?"*<br>
+> *"Which pricing rules apply to this ad unit, and what are the floors?"*<br>
+> *"Who changed this order last week?"*
+
+## Setup
+
+You need a Google Cloud service account with a JSON key, added in GAM under **Admin → Global settings → API access**. Enable API access, then add the service account as a user with a role that can read what you need. Note your network code from the same page.
+
+| Variable | Value |
+|---|---|
+| `GOOGLE_SERVICE_ACCOUNT_EMAIL` | The service account's email |
+| `GOOGLE_PRIVATE_KEY` | The private key from the JSON key file, `\n`-escaped on one line |
+| `GOOGLE_AD_MANAGER_NETWORK_CODE` | Your network code |
+
+The server reads `.env` from its own directory. It starts and lists tools without credentials; tools return an actionable error until `.env` is filled in. See [`.env.example`](.env.example) for the optional settings.
 
 ### Local (stdio)
 
-Claude Code (inside this repo, `.mcp.json` registers it as `gam` automatically). From anywhere else:
+<details open>
+<summary><b>Claude Code</b></summary>
+
+Inside this repo, `.mcp.json` registers the server as `gam` automatically. From anywhere else:
 
 ```sh
 claude mcp add gam -- npx tsx /path/to/google-ad-manager-mcp/src/server.ts
 ```
 
-Claude Desktop (`claude_desktop_config.json`):
+</details>
+
+<details>
+<summary><b>Claude Desktop</b></summary>
+
+Add to `claude_desktop_config.json`:
 
 ```json
 {
@@ -50,66 +133,210 @@ Claude Desktop (`claude_desktop_config.json`):
 }
 ```
 
+</details>
+
 ### Remote (Vercel)
 
 `vercel deploy --prod` serves the same tools at `https://<your-deployment>/mcp` over stateless Streamable HTTP, with an unauthenticated `/health`. Set the three `GOOGLE_*` variables on the project, plus one auth mode:
 
-- **Shared token**: set `MCP_BEARER_TOKEN` and send it as `Authorization: Bearer <token>`.
+<details>
+<summary><b>Shared token</b>: the simplest option</summary>
 
-  ```sh
-  claude mcp add --transport http gam https://<your-deployment>/mcp --header "Authorization: Bearer <token>"
-  ```
+Set `MCP_BEARER_TOKEN` and send it as `Authorization: Bearer <token>`:
 
-- **Your own OAuth server**: set `JWT_SECRET` (HS256), optionally `GAM_JWT_ISSUER` / `GAM_JWT_AUDIENCE`, and `OAUTH_AUTHORIZATION_SERVER`. The server then publishes RFC 9728 metadata at `/.well-known/oauth-protected-resource`, so clients such as Claude Desktop's custom connectors can sign in.
+```sh
+claude mcp add --transport http gam https://<your-deployment>/mcp --header "Authorization: Bearer <token>"
+```
 
-With neither set the endpoint refuses every request. Deployment notes:
+</details>
+
+<details>
+<summary><b>Your own OAuth server</b>: for Claude Desktop custom connectors</summary>
+
+Set `JWT_SECRET` (HS256), optionally `GAM_JWT_ISSUER` / `GAM_JWT_AUDIENCE`, and `OAUTH_AUTHORIZATION_SERVER`. The server then publishes RFC 9728 metadata at `/.well-known/oauth-protected-resource`, so clients such as Claude Desktop's custom connectors can sign in.
+
+</details>
+
+With neither set, the endpoint refuses every request.
+
+<details>
+<summary>Deployment notes</summary>
 
 - Leave Vercel Authentication off: MCP clients cannot pass Vercel's SSO. The bearer check above is the access control.
 - `catalog/**` must stay bundled (`includeFiles` in `vercel.json`), or `gam_report_metadata` fails in the function.
 - The rate-limit queue and token cache are per process, so concurrent functions multiply them. Report jobs poll for up to 180 s inside a 300 s function limit.
 
+</details>
+
+## Why REST and SOAP
+
+```mermaid
+flowchart LR
+    C["Claude / any MCP client"] -->|MCP| S["google-ad-manager-mcp<br/>55 read-only tools"]
+    S -->|"most reads"| R["GAM REST API (beta)<br/>rev 20261203"]
+    S -->|"only the gaps"| P["GAM SOAP API<br/>v202608"]
+    R --> G[("Your GAM network")]
+    P --> G
+```
+
+Google's new [Ad Manager REST API](https://developers.google.com/ad-manager/api/beta/reference/rest) (`admanager.googleapis.com/v1`) is still in beta and does not cover everything yet. As of discovery revision 20261203 it handles forecasting, creatives, proposals, users and yield groups, but a few things are still SOAP-only:
+
+- PQL, which also powers `gam_change_history`
+- ads.txt diagnostics
+- team memberships
+- forecasts and traffic data that target device categories: REST accepts the targeting but ignores it and returns run-of-network numbers
+
+So this server is a hybrid. REST is used wherever it covers the job, pinned to a discovery revision, and SOAP (`v202608`) fills the gaps.
+
+> [!IMPORTANT]
+> **The goal is REST-only.** As Google moves each remaining service to REST, the matching tool moves over and its SOAP code is deleted. A canary test (`npm run test:integration`) starts failing the day REST honours device categories, which is the signal to drop that fallback too.
+
 ## Tools
 
 Tool names describe the job; descriptions carry the GAM UI's wording ("Key-values", "Traffic explorer", "Pricing rules", "Ad review center") so the model can map UI language to the right tool.
 
-| Area | Tools |
+<details open>
+<summary><b>Reporting</b> (3)</summary>
+
+| Tool | What it does |
 |---|---|
-| Reporting | `gam_run_report` (Interactive Reports, presets, computed totals, `where`/`having` filters), `gam_saved_reports` (run saved UI reports, incl. ad speed), `gam_report_metadata` (dimensions, metrics and date ranges per report type) |
-| Forecasting | `gam_traffic_data` (traffic explorer), `gam_forecast_availability`, `gam_forecast_existing_line_item`, `gam_forecast_delivery`, `gam_forecast_adjustments` |
-| Delivery & troubleshooting | `gam_find_line_items`, `gam_get_line_item`, `gam_find_orders`, `gam_get_order`, `gam_check_pacing`, `gam_diagnose_line_item`, `gam_diagnose_order`, `gam_change_history`, `gam_line_item_templates` |
-| Creatives | `gam_line_item_creatives` (incl. preview on page), `gam_find_creatives`, `gam_creative_templates`, `gam_creative_config` |
-| Inventory & targeting | `gam_ad_unit_tree`, `gam_get_ad_unit`, `gam_ad_unit_sizes`, `gam_find_placements`, `gam_targeting_keys`, `gam_targeting_values`, `gam_audience_segments`, `gam_geo_lookup`, `gam_labels`, `gam_technology_targets`, `gam_suggested_ad_units` |
-| Video | `gam_video_content`, `gam_cms_metadata`, `gam_ad_rules` (rules, spots, break templates), `gam_taxonomy_categories` (content taxonomy and Google ad categories) |
-| Deals & programmatic | `gam_find_proposals`, `gam_get_proposal`, `gam_private_auctions`, `gam_pricing_rules` (floors and targets), `gam_yield_groups` (and yield partners), `gam_programmatic_buyers` (buyers, bidders, exchange advertisers and brands) |
-| Network & admin | `gam_network_info`, `gam_teams`, `gam_users`, `gam_companies`, `gam_sites`, `gam_child_publishers`, `gam_mobile_apps`, `gam_ads_txt_diagnostics`, `gam_admin_config`, `gam_ad_review_center` |
-| Other | `gam_find_advertiser` (brand name → advertisers and all their orders, tolerant of spelling variants), `gam_pql_query` (PQL `SELECT`, bind variables only), `gam_submit_feedback` |
+| `gam_run_report` | Interactive Reports: presets, computed totals, `where`/`having` filters |
+| `gam_saved_reports` | List and run saved UI reports, incl. ad speed |
+| `gam_report_metadata` | Dimensions, metrics and date ranges per report type |
+
+</details>
+
+<details>
+<summary><b>Forecasting</b> (5)</summary>
+
+| Tool | What it does |
+|---|---|
+| `gam_traffic_data` | Traffic explorer: historical and forecast traffic, and what's already sold |
+| `gam_forecast_availability` | Availability for a prospective booking |
+| `gam_forecast_existing_line_item` | Availability for an existing line item |
+| `gam_forecast_delivery` | Predicted delivery for existing line items |
+| `gam_forecast_adjustments` | Traffic forecast segments and manual adjustments |
+
+</details>
+
+<details>
+<summary><b>Delivery & troubleshooting</b> (9)</summary>
+
+| Tool | What it does |
+|---|---|
+| `gam_find_line_items` / `gam_get_line_item` | Search and read line items |
+| `gam_find_orders` / `gam_get_order` | Search and read orders |
+| `gam_check_pacing` | Pacing verdicts for a line item or a whole order |
+| `gam_diagnose_line_item` / `gam_diagnose_order` | One-call "why isn't this delivering?" |
+| `gam_change_history` | Who changed what, and when |
+| `gam_line_item_templates` | Line item templates |
+
+</details>
+
+<details>
+<summary><b>Creatives</b> (4)</summary>
+
+| Tool | What it does |
+|---|---|
+| `gam_line_item_creatives` | Creatives on a line item, with per-creative delivery and preview on page |
+| `gam_find_creatives` | Search creatives |
+| `gam_creative_templates` | Standard and custom creative templates |
+| `gam_creative_config` | Native styles, creative wrappers and creative sets |
+
+</details>
+
+<details>
+<summary><b>Inventory & targeting</b> (11)</summary>
+
+| Tool | What it does |
+|---|---|
+| `gam_ad_unit_tree` / `gam_get_ad_unit` | Browse and read ad units |
+| `gam_ad_unit_sizes` / `gam_find_placements` | Sizes and placements |
+| `gam_targeting_keys` / `gam_targeting_values` | Key-values and their reportability |
+| `gam_audience_segments` | Audience segments and their categories |
+| `gam_geo_lookup` | Location name → geo criteria id |
+| `gam_labels` / `gam_technology_targets` | Labels; device, browser and OS catalogs |
+| `gam_suggested_ad_units` | Ad unit suggestions from unregistered tags |
+
+</details>
+
+<details>
+<summary><b>Video</b> (4)</summary>
+
+| Tool | What it does |
+|---|---|
+| `gam_video_content` / `gam_cms_metadata` | Video content, bundles and CMS metadata |
+| `gam_ad_rules` | Ad rules, ad spots and break templates |
+| `gam_taxonomy_categories` | Content taxonomy and Google ad categories |
+
+</details>
+
+<details>
+<summary><b>Deals & programmatic</b> (6)</summary>
+
+| Tool | What it does |
+|---|---|
+| `gam_find_proposals` / `gam_get_proposal` | Proposals and their line items |
+| `gam_private_auctions` | Private auctions and their deals |
+| `gam_pricing_rules` | Floors and targets per pricing rule |
+| `gam_yield_groups` | Yield groups and yield partners |
+| `gam_programmatic_buyers` | Buyers, bidders, exchange advertisers and brands |
+
+</details>
+
+<details>
+<summary><b>Network & admin</b> (10)</summary>
+
+| Tool | What it does |
+|---|---|
+| `gam_network_info` | Network settings, currency and time zone |
+| `gam_teams` / `gam_users` | Teams and users |
+| `gam_companies` | Advertisers, agencies and partners |
+| `gam_sites` / `gam_child_publishers` / `gam_mobile_apps` | Sites, MCM child publishers, apps |
+| `gam_ads_txt_diagnostics` | ads.txt status per domain |
+| `gam_admin_config` | Roles, custom fields, signal mappings and more |
+| `gam_ad_review_center` | Ads that ran and their review state |
+
+</details>
+
+<details>
+<summary><b>Other</b> (3)</summary>
+
+| Tool | What it does |
+|---|---|
+| `gam_find_advertiser` | Brand name → advertisers and all their orders, tolerant of spelling variants |
+| `gam_pql_query` | PQL `SELECT`, bind variables only |
+| `gam_submit_feedback` | Lets the model report friction with the tools (stderr + optional JSONL log; never touches GAM) |
+
+</details>
 
 The server also ships MCP prompts (diagnose delivery, yesterday's performance, availability, recent changes) and server instructions that route questions to the right tools.
 
-`gam_geo_lookup` answers Danish, Swedish and Norwegian locations from an offline pack (`data/geo-nordic.json`) and everything else from the live API.
+<details>
+<summary>More details: geo data, access groups, what's not covered</summary>
 
-`gam_submit_feedback` lets the model report friction with the tools. It writes to stderr with the marker `GAM_MCP_FEEDBACK` and, if `GAM_FEEDBACK_LOG` is set, appends to that JSONL file. It never touches GAM.
+- `gam_geo_lookup` answers Danish, Swedish and Norwegian locations from an offline pack (`data/geo-nordic.json`) and everything else from the live API.
+- Every tool carries MCP `annotations` (`readOnlyHint` and friends) and `_meta["gam/group"]`: `read`, `reporting` (`gam_run_report`, `gam_saved_reports`, `gam_report_metadata`) or `write` (none yet). A proxy in front of the server can use them to gate tools per user. The map lives in `src/tools/groups.ts`.
+- Large parts of the GAM UI have no API (billing, payments, optimization, protections, inventory rules), so they are not here.
 
-Large parts of the GAM UI have no API (billing, payments, optimisation, protections, inventory rules), so they are not here.
-
-### Access groups
-
-Every tool carries MCP `annotations` (`readOnlyHint` and friends) and `_meta["gam/group"]`: `read`, `reporting` (`gam_run_report`, `gam_saved_reports`, `gam_report_metadata`) or `write` (none yet). A proxy in front of the server can use them to gate tools per user. The map lives in `src/tools/groups.ts`.
+</details>
 
 ## Safety
 
-- Read-only: no tool creates, updates or deletes line items, orders, creatives, ad units, targeting or any other network setting. The only things the server creates are report and forecast jobs: reports are hidden, API-only definitions reused across identical runs, and forecasts are computed without saving anything. The service account therefore needs no edit permissions, only view access and permission to run reports.
-- Tools only address `GOOGLE_AD_MANAGER_NETWORK_CODE` (and `GAM_TEST_NETWORK_CODE` when set).
-- Every call goes through a rate-limit queue, because GAM quotas are shared across the network and with the UI.
+- **Read-only.** No tool creates, updates or deletes line items, orders, creatives, ad units, targeting or any other network setting. The only things the server creates are report and forecast jobs: reports are hidden, API-only definitions reused across identical runs, and forecasts are computed without saving anything. The service account needs no edit permissions, only view access and permission to run reports.
+- **One network.** Tools only address `GOOGLE_AD_MANAGER_NETWORK_CODE` (and `GAM_TEST_NETWORK_CODE` when set).
+- **Rate-limited.** Every call goes through a queue, because GAM quotas are shared across the network and with the UI.
 
 ## Response conventions
 
-- **Money** is always `{amount, currency}`, converted exactly once (REST units+nanos, SOAP and report micros).
-- **Rates** are fractions (0.5961 = 59.61%).
-- **Dates** are ISO strings; SOAP datetimes carry the network time zone (`2026-08-24T14:58:03 Europe/Berlin`).
-- **Lists** report `truncated` honestly and return a continuation token; caps and client-side filters surface a `note`.
-- **Anything assumed or repaired** is flagged (`defaults_applied`, `selfHealed`, `valueNotes`, `checks_skipped`). Silence means nothing was touched.
-- **Verdicts** (`gam_diagnose_*`, `gam_check_pacing`) ship the delivery figures they rest on, and `contradictions` when a failed check meets an item that is still serving.
+| | |
+|---|---|
+| **Money** | Always `{amount, currency}`, converted exactly once (REST units+nanos, SOAP and report micros) |
+| **Rates** | Fractions (0.5961 = 59.61%) |
+| **Dates** | ISO strings; SOAP datetimes carry the network time zone (`2026-08-24T14:58:03 Europe/Berlin`) |
+| **Lists** | Report `truncated` honestly and return a continuation token; caps and client-side filters surface a `note` |
+| **Assumptions** | Anything assumed or repaired is flagged (`defaults_applied`, `selfHealed`, `valueNotes`, `checks_skipped`). Silence means nothing was touched |
+| **Verdicts** | `gam_diagnose_*` and `gam_check_pacing` ship the delivery figures they rest on, and `contradictions` when a failed check meets an item that is still serving |
 
 ## Development
 
@@ -119,13 +346,33 @@ Every tool carries MCP `annotations` (`readOnlyHint` and friends) and `_meta["ga
 | `npm run typecheck` | TypeScript check |
 | `npm run dev` / `npm start` | Run the stdio server (tsx / built) |
 | `npx tsx scripts/smoke.ts <tool> '<json>'` | Call one tool against your live network |
-| `npm run pin-discovery` | Re-pin the REST discovery revision and regenerate the report catalog in `catalog/` |
 | `npm run sweep [-- --network <code>]` | Call every tool and `kind` against your network (read-only: 1 report job, 4 forecasts); fails on any unexpected error |
 | `GAM_INTEGRATION=1 npm run test:integration` | Live REST canary (2 forecasts) |
+| `npm run pin-discovery` | Re-pin the REST discovery revision and regenerate the report catalog in `catalog/` |
 | `npm run extract-wsdl -- <Service>` | Write a WSDL type digest for a SOAP service to `catalog/wsdl/` |
 
 Every `Rest*` interface is checked against the pinned discovery schema in `npm test`, so a field that does not exist in the API fails the build.
 
+## Author
+
+<table>
+<tr>
+<td>
+
+**Jakob Peters**<br>
+Ad tech, programmatic and AI tooling. Also built [opensincera-mcp](https://github.com/Jakob-Peters/opensincera-mcp).
+
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Jakob%20Peters-0a66c2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/jakob-peters-70429419b/)
+[![GitHub](https://img.shields.io/badge/GitHub-Jakob--Peters-181717?style=flat-square&logo=github&logoColor=white)](https://github.com/Jakob-Peters)
+
+</td>
+</tr>
+</table>
+
+Found a bug or a tool that fights you? [Open an issue](https://github.com/Jakob-Peters/google-ad-manager-mcp/issues).
+
 ## License
 
-MIT
+[MIT](LICENSE) © Jakob Peters
+
+Not affiliated with Google. Built against Google's official REST (beta) and SOAP APIs.
