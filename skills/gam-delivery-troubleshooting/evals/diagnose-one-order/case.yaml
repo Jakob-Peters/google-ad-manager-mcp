@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: diagnose-one-order
+expected_outcome: |
+  The largest live sponsorship order is identified by a report, diagnosed with gam_diagnose_order, follow-ups only on flagged checks, verdict with ranked causes, skipped checks listed.

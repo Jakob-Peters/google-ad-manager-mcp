@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: update-one-threshold
+expected_outcome: |
+  The existing gam-profile.md is updated in place: viewability_target 0.70 and pacing_tolerance 0.90, updated
+  set to today, every other value unchanged. No re-detection and no reports.
+context:
+  scaffold_script: place-files.sh

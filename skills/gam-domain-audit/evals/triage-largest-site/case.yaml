@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: triage-largest-site
+expected_outcome: |
+  A Triage-depth answer for the largest site: scope line naming Triage, a verdict and at most 3 findings, no backlog; the site resolved to its ad unit subtree by id; requests x fill x eCPM decomposition; changes checked before any fault.

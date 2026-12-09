@@ -1,0 +1,66 @@
+---
+name: gam-setup
+description: Set up or update the GAM profile that tailors every other GAM skill to this Google Ad Manager network - business focus (open market, direct sold or mixed), inventory in scope (web, app, video), demand sources, targets and alert levels, reporting preferences and exclusions. Use when the user says "set up", "configure", "onboard", "personalise", "change my thresholds", "update my profile", "only look at web", "use 70% viewability", or when another GAM skill reports that no profile exists. Also use the first time someone connects the GAM MCP and asks what it can do for them.
+---
+
+# GAM setup
+
+Build a short profile of this Google Ad Manager network so the other GAM skills focus on what this user cares about and judge with their numbers instead of generic defaults. Detect what GAM can tell you first, then ask only what it cannot: a user answers four good questions happily, twenty bad ones never.
+
+## 1. Look for an existing profile
+
+Check, in order: `./gam-profile.md`, `~/.claude/gam-profile.md`, a "GAM profile" block in the conversation or project instructions. If one exists and the user wants a change, show the current values for the parts they named, change only those, keep everything else, and go to step 4. A full re-detection is wasted quota when the user only wants a new threshold.
+
+## 2. Detect
+
+Use cheap reads first and at most two reports. Most detection questions are "does this exist, and how much?", so request small pages (`limit` 5-20) and read the `total` field. Full listings of sites, child publishers, deals or proposals run to tens of thousands of rows on large networks and flood the context without changing the answer.
+
+| What | How |
+|---|---|
+| Network code, name, currency, time zone | `gam_network_info` |
+| Site structure | `gam_ad_unit_tree parent_ad_unit_id: <root id> status: ACTIVE` (the level-1 units, usually one per site or publisher); `gam_sites limit: 20` for the count |
+| App inventory | `gam_mobile_apps limit: 5` (any non-archived app) |
+| Video inventory | `gam_ad_unit_sizes environment: VIDEO_PLAYER`, `gam_ad_rules kind: rules` |
+| MCM | `gam_child_publishers limit: 5` (any child = parent) |
+| Open Bidding / mediation | `gam_yield_groups` |
+| Deals | `gam_private_auctions limit: 5`; `gam_find_proposals limit: 5` (read `total`) |
+| Floors | `gam_pricing_rules limit: 10` (count and a few examples) |
+| Demand mix | Report 1: last 30 complete days, `DEMAND_CHANNEL_NAME` x `LINE_ITEM_TYPE_NAME`, metrics `IMPRESSIONS`, `REVENUE` |
+| Current levels | Report 2: same days, `INVENTORY_TYPE_NAME`, metrics `AD_REQUESTS`, `IMPRESSIONS`, `REVENUE`, `FILL_RATE`, `ACTIVE_VIEW_VIEWABLE_IMPRESSIONS`, `ACTIVE_VIEW_MEASURABLE_IMPRESSIONS` |
+
+If a report name is rejected, use the suggestion it returns (`gam_report_metadata report_type: HISTORICAL` lists them).
+
+**Reading the demand mix.** Compute the revenue share per channel and line item type. Some types are unambiguous: Ad Exchange, Open Bidding and preferred deals are programmatic; Sponsorship and Standard are guaranteed, almost always direct sold; House earns nothing. Two are not: **Price priority** and **Bulk** are header bidding (Prebid line items) at one publisher and direct remnant or filler at the next, and GAM cannot tell which. When they hold a meaningful share, ask (step 3). Only then propose a focus: direct share above about half = `direct_sold`, programmatic above about half = `open_market`, otherwise `mixed`. Guessing here would tilt every later report.
+
+**Reading current levels.** Per inventory type: fill, viewability (Σviewable ÷ Σmeasurable) and eCPM (Σrevenue ÷ Σimpressions × 1000), plus each type's share of revenue. These become the "your last 30 days" hints next to each target question.
+
+**Exclusion candidates.** Scan the level-1 units for names that are clearly not inventory: sandbox, test, demo, pixel, audience pixel, archive, deprecated. Propose them with their ids. Do not propose a unit just because it is marked special (explicitly targeted): those are often real sponsorship inventory.
+
+## 3. Ask
+
+Ask in at most four rounds of multiple-choice questions where the client supports it, each with the detected answer marked as the suggestion and the current level shown next to every number. Offer "use my own history" wherever a number is asked: a blank target is a real answer, and it is better than a number the user picked to get through the form. Skip anything step 2 answered with certainty.
+
+1. **Focus and demand**: focus (open market, direct sold, mixed); priorities (revenue and eCPM, price integrity, fill, viewability, pacing); what Price priority and Bulk line items are, when they matter.
+2. **Scope**: inventory in scope (web display, app, video, other), showing each one's revenue share; how a site maps to inventory (offer what the tree suggests).
+3. **Targets and alert levels**: viewability target or band; fill floor per unit class; eCPM and volume drop alerts; outage drop; pacing tolerance; minimum filler rate.
+4. **Reporting and exclusions**: audience (internal, management, publisher facing) and language; week start and comparison if they differ from Monday and previous period; the exclusion candidates found in step 2, plus any orders or advertisers to leave out.
+
+If the user cannot answer now (for example, "just use what you find"), fill in what was detected and what the user did say, and leave everything else blank: targets, priorities, and the Exclusions fields too. List the exclusion candidates (with ids) and the other open questions in the profile's Notes so the next setup run can finish them. An exclusion hides inventory from every later report, so it needs the user's yes; a wrongly excluded unit is much harder to notice than a missing exclusion.
+
+## 4. Save
+
+Fill `references/profile-template.md` with the answers, leave blank anything judged from history, and set `updated` to today.
+
+- **With file access** (Claude Code and similar): write `gam-profile.md`. Ask once where: the current project folder (one profile per project) or `~/.claude/gam-profile.md` (one per user, the default). For several networks, name it `gam-profile-<network_code>.md`.
+- **Without file access** (claude.ai): print the filled profile in one code block and tell the user to paste it into their Project instructions or project knowledge, so every chat in that project applies it.
+
+## 5. Confirm
+
+End with a five-line summary: focus, scope, the targets that will be applied, what is judged from history, and where the profile lives. Say that any GAM skill now uses it and that re-running setup changes the answers.
+
+## Rules
+
+- Read-only: setup never changes anything in GAM.
+- Never invent a target. The skills treat a number in the profile as the user's own standard, so an invented one produces alerts nobody asked for.
+- Store ids for exclusions, not names: names change, ids do not. Resolve with `gam_ad_unit_tree`, `gam_find_orders`, `gam_find_advertiser`.
+- Never put credentials or service account details in the profile; it may be pasted into shared project instructions.

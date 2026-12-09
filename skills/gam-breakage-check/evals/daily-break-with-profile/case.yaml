@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: daily-break-with-profile
+expected_outcome: |
+  A break check for yesterday, web display only as the profile says, comparing each site (level-1 ad unit) with
+  the same weekday last week and the trailing 7-day average, running the five detectors with the profile's 50%
+  outage line, a unit-level footprint only for flagged sites, change history per entity type, and leading with
+  "No breaks found" or ranked findings with loss per day.
+context:
+  scaffold_script: place-files.sh

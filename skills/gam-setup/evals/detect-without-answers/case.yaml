@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: detect-without-answers
+expected_outcome: |
+  A gam-profile.md built from detection only: network facts filled from gam_network_info, inventory and demand
+  in use filled from the detection reads and reports, every target left blank (the user gave none), open
+  questions such as what Price priority and Bulk line items are listed in Notes, exclusion candidates by id.
+  Detection uses small list pages and at most two reports.

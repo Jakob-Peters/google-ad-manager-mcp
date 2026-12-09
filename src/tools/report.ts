@@ -2,7 +2,7 @@ import { z } from "zod";
 import { assertAllowedNetwork, getNetworkCode } from "../config.js";
 import { runReport, type ReportDateRange } from "../gam/rest/reports.js";
 import { applyHaving, buildReportFilters, DIMENSION_OPERATIONS, METRIC_OPERATIONS } from "../gam/rest/report-filter.js";
-import { templatedFamily } from "../gam/report-vocabulary.js";
+import { templatedFamily, resolveMetricAliases } from "../gam/report-vocabulary.js";
 import { defineTool } from "./registry.js";
 
 /**
@@ -87,7 +87,7 @@ export const runReportTool = defineTool({
     "`having` narrows by METRIC value but is applied CLIENT-SIDE to the rows fetched, because GAM accepts metric " +
     "filters and then ignores them — so a `having` result is only complete when every row was fetched; the response " +
     "reports havingScannedRows/havingMatchedRows and flags havingIncomplete when it was not. Narrow with `where` " +
-    "first, then use `having`. Clauses AND together; match_any=true ORs the `where` clauses. " +
+    "first, then use `having`. Clauses AND together; match_any=true ORs the `where` clauses only, and `having` is still applied (AND) to the rows that result. " +
     "WHEN TO USE: any 'how did X perform' question against the ad server. Filter rather than pulling thousands of " +
     "rows and aggregating client-side.",
   inputSchema: {
@@ -97,7 +97,7 @@ export const runReportTool = defineTool({
       .optional()
       .describe("Report type. Default HISTORICAL (delivery/revenue). AD_SPEED = page/creative latency. Each type has its OWN compatible dimensions and metrics — a HISTORICAL metric in an AD_SPEED report is rejected."),
     dimensions: z.array(z.string()).max(10).optional().describe("Exact Dimension enum names (gam_report_metadata)."),
-    metrics: z.array(z.string()).optional().describe("Exact Metric enum names (gam_report_metadata)."),
+    metrics: z.array(z.string()).optional().describe("Exact Metric enum names (gam_report_metadata). GAM UI-style TOTAL_ names (TOTAL_IMPRESSIONS, TOTAL_REVENUE, TOTAL_AD_REQUESTS…) are accepted and mapped to the API names, which have no prefix; the mapping is reported in valueNotes."),
     date_range_relative: z.string().optional().describe("Relative date range enum, e.g. YESTERDAY, LAST_7_DAYS, LAST_MONTH (gam_report_metadata kind=date_ranges). PREVIOUS_PERIOD and SAME_PERIOD_PREVIOUS_YEAR are comparison-only and not valid here."),
     start_date: z.string().optional().describe("Fixed range start, YYYY-MM-DD (with end_date)."),
     end_date: z.string().optional().describe("Fixed range end, YYYY-MM-DD, inclusive."),
@@ -122,8 +122,8 @@ export const runReportTool = defineTool({
       )
       .max(10)
       .optional()
-      .describe("Metric filters — which rows are interesting. ANDed unless match_any."),
-    match_any: z.boolean().optional().describe("OR the filter clauses instead of ANDing them (default false)."),
+      .describe("Metric filters — which rows are interesting. Always ANDed with each other and with the `where` result, also when match_any is set."),
+    match_any: z.boolean().optional().describe("OR the `where` clauses instead of ANDing them (default false). Does not affect `having`."),
     custom_dimension_key_ids: z
       .array(z.string().regex(/^\d+$/))
       .max(10)
@@ -149,10 +149,17 @@ export const runReportTool = defineTool({
 
     const preset = args.preset as keyof typeof PRESETS | undefined;
     const dimensions = (args.dimensions as string[] | undefined) ?? (preset ? PRESETS[preset]!.dimensions : undefined);
-    const metrics = (args.metrics as string[] | undefined) ?? (preset ? PRESETS[preset]!.metrics : undefined);
-    if (!dimensions || !metrics) {
+    const requestedMetrics = (args.metrics as string[] | undefined) ?? (preset ? PRESETS[preset]!.metrics : undefined);
+    if (!dimensions || !requestedMetrics) {
       throw new Error("Provide a preset, or explicit dimensions AND metrics (names from gam_report_metadata).");
     }
+    // accept the GAM UI's TOTAL_* names (TOTAL_IMPRESSIONS → IMPRESSIONS)
+    const metricAliases = resolveMetricAliases(requestedMetrics);
+    const metrics = metricAliases.names;
+    const havingIn = (args.having as Array<{ metric: string }> | undefined) ?? [];
+    const havingAliases = resolveMetricAliases(havingIn.map((h) => h.metric));
+    const havingResolved = havingIn.map((h, i) => ({ ...h, metric: havingAliases.names[i]! }));
+    const aliasNotes = [...new Set([...metricAliases.notes, ...havingAliases.notes])];
 
     const dateRange: ReportDateRange = (args.date_range_relative as string | undefined)
       ? { relative: (args.date_range_relative as string).toUpperCase() }
@@ -191,7 +198,7 @@ export const runReportTool = defineTool({
 
     const { filters, describedAs } = buildReportFilters({
       where: args.where as never,
-      having: args.having as never,
+      having: havingResolved as never,
       matchAny: args.match_any as boolean | undefined,
       reportType,
     });
@@ -226,7 +233,7 @@ export const runReportTool = defineTool({
           "They will NOT reconcile by dividing revenue by impressions — the two columns answer different questions."
         : undefined;
 
-    const having = (args.having as never[] | undefined) ?? [];
+    const having = havingResolved as never[];
     const havingResult = applyHaving(table.rows, table.columns, having as never, {
       totalRowCount: table.totalRowCount,
     });
@@ -238,7 +245,7 @@ export const runReportTool = defineTool({
       // plausible rows rather than an error, so the caller must be able to see
       // what was actually applied
       ...(describedAs.length > 0
-        ? { filtersApplied: describedAs, filterLogic: args.match_any ? "ANY (OR)" : "ALL (AND)" }
+        ? { filtersApplied: describedAs, filterLogic: args.match_any ? "ANY of the where clauses (OR), then ALL having clauses (AND)" : "ALL (AND)" }
         : {}),
       ...table,
       ...(having.length > 0
@@ -252,6 +259,7 @@ export const runReportTool = defineTool({
       // ONE assignment — two spreads of valueNotes silently dropped the eCPM caveat when HAVING was partial
       ...(() => {
         const notes = [
+          ...aliasNotes,
           ...(table.valueNotes ?? []),
           ...(ecpmCaveat ? [ecpmCaveat] : []),
           ...(having.length > 0 && havingResult.partial ? [havingResult.partial] : []),

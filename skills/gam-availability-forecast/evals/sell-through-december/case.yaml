@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: sell-through-december
+expected_outcome: |
+  gam_traffic_data (or an equivalent forecast) for today to 31 December with mobile targeting resolved to ids; sell-through as forecastedAssigned / forecasted; caveats.

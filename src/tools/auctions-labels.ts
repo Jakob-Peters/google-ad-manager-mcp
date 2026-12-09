@@ -49,7 +49,7 @@ export const privateAuctionsTool = defineTool({
   description:
     "MODE: read-only. UI: **Sales → Private auctions**. Private auctions and (optionally) their DEALS. Auction rows: id, name, description, " +
     "archived, seller contacts. With include_deals or auction_id: deal rows — programmatic buyer id (gam_programmatic_buyers), status (PENDING/ACTIVE/SELLER_PAUSED/BUYER_PAUSED/CANCELED/COMPLETED), FLOOR " +
-    "PRICE (converted to currency), whether the deal skips the network's pricing rules (publisherFloorExempt), priority over open auction, block-override flag, buyer " +
+    "PRICE (in the deal's own currency, e.g. SEK on a Swedish deal; converted from micros, NOT exchanged into the network currency), whether the deal skips the network's pricing rules (publisherFloorExempt), priority over open auction, block-override flag, buyer " +
     "permission (negotiator only / bidder), deal priority, creative sizes, external deal id, flight, archived flag, and which " +
     "targeting dimensions it carries. " +
     "OUTPUT: auctions (+deals). WHEN TO USE: 'what private auctions run', floor-price reviews, " +

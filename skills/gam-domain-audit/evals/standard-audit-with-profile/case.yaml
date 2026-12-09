@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: standard-audit-with-profile
+expected_outcome: |
+  A Standard audit of the second-largest site, web display only per the profile: peers via level-1 units, ads.txt/MCM hygiene, baseline vs peers, demand mix with Price priority read as header bidding, guaranteed items found via a scoped report, sizes and fill by class, ranked findings with evidence tags and a backlog.
+context:
+  scaffold_script: place-files.sh

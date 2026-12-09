@@ -213,7 +213,9 @@ export const forecastDeliveryTool = defineTool({
   description:
     "MODE: read-only compute. Delivery forecast for EXISTING line items simulated TOGETHER: for each id, the " +
     "predicted delivery units given contention from the others (and the rest of the network), plus delivered so " +
-    "far and total matched inventory. Optionally ignore specific line items from the simulation. " +
+    "far and total matched inventory. predictedDeliveryUnits and matchedUnits cover the REST of the flight only (from " +
+    "now to the end date); they do not include deliveredUnits. Projected final delivery = deliveredUnits + " +
+    "predictedDeliveryUnits. Optionally ignore specific line items from the simulation. " +
     "OUTPUT: per-line-item {predictedDeliveryUnits, deliveredUnits, matchedUnits, predictedShareOfMatched}. " +
     "WHEN TO USE: 'will these campaigns starve each other', 'how much will LI X actually deliver by flight end'. " +
     "NOT the same as gam_check_pacing (past delivery vs expectation) or gam_forecast_availability (a NEW booking).",

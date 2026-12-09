@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getDiscoveryPin } from "../config.js";
 import { page } from "../gam/shape.js";
-import { loadVocabulary, knownReportTypes, nearestNames, unknownNameMessage } from "../gam/report-vocabulary.js";
+import { loadVocabulary, knownReportTypes, nearestNames, unknownNameMessage, resolveMetricAliases } from "../gam/report-vocabulary.js";
 import { defineTool } from "./registry.js";
 
 /**
@@ -146,7 +146,9 @@ export const reportMetadataTool = defineTool({
 
     // DETAIL tier — exact names, and unknown ones are taught, not swallowed
     if (args.names && (args.names as string[]).length > 0) {
-      const wanted = args.names as string[];
+      // accept the GAM UI's TOTAL_* metric names (TOTAL_IMPRESSIONS → IMPRESSIONS)
+      const aliases = kind === "metrics" ? resolveMetricAliases(args.names as string[]) : { names: args.names as string[], notes: [] };
+      const wanted = aliases.names;
       const byName = new Map(all.map((e) => [e.name, e]));
       const found = wanted.map((n) => byName.get(n)).filter((e): e is NonNullable<typeof e> => e !== undefined);
       const missing = wanted.filter((n) => !byName.has(n));
@@ -161,6 +163,7 @@ export const reportMetadataTool = defineTool({
         ...base,
         kind,
         ...(scope ? { reportType: scope } : {}),
+        ...(aliases.notes.length > 0 ? { aliasesResolved: aliases.notes } : {}),
         items: found.map((e) => ({
           name: e.name,
           description: e.description,

@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: daily-no-profile
+expected_outcome: |
+  A short daily status for yesterday against the same weekday last week and the trailing 7-day average, judged
+  against the network's own variation because there is no profile, with the restatement caveat, and a pointer to
+  the gam-setup skill.

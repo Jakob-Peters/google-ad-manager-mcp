@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: why-unit-no-demand
+expected_outcome: |
+  The anchor units of the largest site are found by id; their fill is compared with the anchor class median across the network; the zero-demand tree and pricing rules covering them are checked before a verdict.

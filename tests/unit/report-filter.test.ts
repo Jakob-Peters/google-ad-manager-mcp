@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { resolveMetricAliases } from "../../src/gam/report-vocabulary.js";
 
 process.env.GOOGLE_AD_MANAGER_NETWORK_CODE = "1111";
 
@@ -38,6 +39,22 @@ describe("buildReportFilters — dimension filters go to GAM", () => {
     const anyOf = buildReportFilters({ where, matchAny: true }).filters;
     expect(anyOf.length).toBe(1);
     expect(anyOf[0]).toHaveProperty("orFilter");
+  });
+
+  it("match_any ORs only the where clauses; having stays a separate AND", () => {
+    const { describedAs } = buildReportFilters({
+      where: [
+        { dimension: "DEMAND_CHANNEL_NAME", values: ["Ad Exchange"] },
+        { dimension: "DEMAND_CHANNEL_NAME", values: ["Open Bidding"] },
+      ],
+      having: [{ metric: "REVENUE", operation: "GREATER_THAN", values: [50000] }],
+      matchAny: true,
+    });
+    expect(describedAs).toEqual([
+      "(DEMAND_CHANNEL_NAME IN [Ad Exchange] OR DEMAND_CHANNEL_NAME IN [Open Bidding])",
+      "REVENUE GREATER_THAN [50000] (applied client-side)",
+    ]);
+    expect(describedAs.join(" ")).not.toContain("OR REVENUE");
   });
 
   it("NEVER sends a metric filter — GAM accepts and ignores them", () => {
@@ -213,5 +230,18 @@ describe("describeDefinition — the whole stored intent", () => {
   it("omits what a report does not use rather than emitting empty scaffolding", () => {
     expect(describeDefinition({ dimensions: ["DATE"], metrics: ["IMPRESSIONS"] })).toEqual({});
     expect(describeDefinition(undefined)).toEqual({});
+  });
+});
+
+
+describe("TOTAL_ metric aliases (GAM UI naming)", () => {
+  it("maps TOTAL_<X> to <X> when <X> exists, and says so", () => {
+    const r = resolveMetricAliases(["TOTAL_IMPRESSIONS", "REVENUE", "TOTAL_AD_REQUESTS"]);
+    expect(r.names).toEqual(["IMPRESSIONS", "REVENUE", "AD_REQUESTS"]);
+    expect(r.notes).toHaveLength(2);
+    expect(r.notes[0]).toContain("TOTAL_IMPRESSIONS → IMPRESSIONS");
+  });
+  it("leaves unknown names alone so the normal 'did you mean' error still fires", () => {
+    expect(resolveMetricAliases(["TOTAL_NONSENSE"]).names).toEqual(["TOTAL_NONSENSE"]);
   });
 });

@@ -194,3 +194,26 @@ export function unknownNameMessage(
     : `${what} "${wanted}" is not valid${scoped}, and nothing similar exists. ` +
       `List the valid names with gam_report_metadata(kind=${what.toLowerCase()}s${scope ? `, report_type=${scope}` : ""}).`;
 }
+
+/**
+ * GAM UI-style "Total" metric names.
+ *
+ * The GAM UI labels the all-demand metrics "Total impressions", "Total
+ * revenue", "Total ad requests", and the old SOAP API used TOTAL_* names, so
+ * people (and models) write TOTAL_IMPRESSIONS. The REST API names that family
+ * WITHOUT the prefix (IMPRESSIONS, REVENUE, AD_REQUESTS) and rejects TOTAL_*.
+ * No REST metric starts with TOTAL_, so TOTAL_<X> maps to <X> whenever <X>
+ * exists; the caller is told about every mapping.
+ */
+export function resolveMetricAliases(names: string[]): { names: string[]; notes: string[] } {
+  const known = new Set(loadVocabulary("metrics").map((e) => e.name));
+  const notes: string[] = [];
+  const resolved = names.map((n) => {
+    if (known.has(n) || !n.startsWith("TOTAL_")) return n;
+    const bare = n.slice("TOTAL_".length);
+    if (!known.has(bare)) return n;
+    notes.push(`${n} → ${bare} (GAM UI "Total" metric; the API name has no TOTAL_ prefix)`);
+    return bare;
+  });
+  return { names: resolved, notes };
+}

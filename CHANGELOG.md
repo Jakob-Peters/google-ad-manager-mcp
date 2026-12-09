@@ -2,6 +2,33 @@
 
 Changes to the tools, their inputs and outputs, and their behaviour.
 
+## 0.3.0 — unreleased
+
+Agent Skills: finished workflows on top of the tools, plus a profile that tailors them to each network. Tools gained `TOTAL_` metric aliases; three tool descriptions were corrected (see Fixed).
+
+### Added
+- **`skills/`** with eight Agent Skills: `gam-setup`, `gam-status-report`, `gam-breakage-check`, `gam-domain-audit`, `gam-ad-unit-review`, `gam-pricing-and-demand-review`, `gam-delivery-troubleshooting` and `gam-availability-forecast`. Install by copying them to `~/.claude/skills` (Claude Code) or uploading a zip per skill (claude.ai).
+- **GAM profile.** `gam-setup` detects the network (sites, apps, video, MCM, deals, floors, demand mix and current levels from two reports), asks up to four rounds of pre-filled questions and saves `gam-profile.md`, or prints it for claude.ai Project instructions. Every skill applies its scope, targets, exclusions and reporting preferences; without one they judge against the network's own history.
+- **`setup` prompt** for clients without skills support.
+- **Test cases** for every skill in `skills/<name>/evals/`, in the format `claude plugin eval` reads.
+
+### Changed
+- **Server instructions** gained ANALYSIS RULES that every client receives: use the Total metric family, recompute ratios from summed parts, keep web, app and video apart, filter inventory by exact id (`AD_UNIT_ID_ALL_LEVEL IN [parent]` selects a subtree), compare fill only within a unit class, read line item types correctly (filler swings are auction depth, CPD eCPM is not price), use complete days and matched windows, check `gam_change_history` before calling a fault, and apply a "GAM profile" when one is present.
+
+### Added (tools)
+- `gam_run_report` and `gam_report_metadata` accept the GAM UI's "Total" metric names with a `TOTAL_` prefix (`TOTAL_IMPRESSIONS`, `TOTAL_REVENUE`, `TOTAL_AD_REQUESTS`, ...) and map them to the API names, which have no prefix. Every mapping is reported (`valueNotes` / `aliasesResolved`). Unknown names still get the usual "did you mean" error.
+
+### Fixed
+- `gam_run_report`: with `match_any`, the echoed `filtersApplied` / `filterLogic` claimed `having` was OR-ed with the `where` clauses. It never was: `match_any` ORs the `where` clauses only, and `having` is applied (AND) to the result. The echo, the parameter descriptions and a new unit test now say so. Results are unchanged.
+- `gam_forecast_delivery`: the description now says that `predictedDeliveryUnits` and `matchedUnits` cover the rest of the flight only, so projected final delivery = `deliveredUnits` + `predictedDeliveryUnits` (verified live).
+- `gam_private_auctions`: deal floors are in the deal's own currency (for example SEK), converted from micros but not exchanged into the network currency; the description said "converted to currency".
+
+### Learned from live runs (documented in the skills)
+- GAM's `SITE` dimension is unattributed for most direct and header-bidding traffic; the skills group by level-1 ad unit instead.
+- `DEMAND_CHANNEL_NAME` x `LINE_ITEM_TYPE_NAME` rejects `AD_REQUESTS` and `DATE`; `RENDERED_CREATIVE_SIZE` rejects `AD_REQUESTS`; deal bid metrics need their own report; a report needs at least one dimension; `ADVERTISER_DOMAIN_NAME` is listed but rejected by REST (use `CLASSIFIED_ADVERTISER_NAME`).
+- A `where` filter on `DATE` or `LINE_ITEM_END_DATE` matches nothing; use date ranges and filter end dates client-side.
+- On large networks order and line item listings, the unfiltered change log and multi-day unit reports truncate; the skills rank orders with a revenue report, read change history per entity type, and run unit reports one day at a time.
+
 ## 0.2.0 — 2026-12-06
 
 Google's REST API (discovery revision 20261203) now covers most of what used to be SOAP-only, so most reads moved to REST. There are 55 tools. Every tool and every `kind` was checked against a live network with the new `npm run sweep`.

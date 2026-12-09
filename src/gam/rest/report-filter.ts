@@ -111,6 +111,7 @@ export function buildReportFilters(opts: {
   assertNames("metrics", having.map((h) => h.metric), opts.reportType);
 
   const described: string[] = [];
+  const havingDescribed: string[] = [];
   const fieldFilters: Array<Record<string, unknown>> = [];
 
   for (const clause of where) {
@@ -155,17 +156,19 @@ export function buildReportFilters(opts: {
     if (["LESS_THAN", "LESS_THAN_EQUALS", "GREATER_THAN", "GREATER_THAN_EQUALS"].includes(operation) && clause.values.length !== 1) {
       throw new Error(`${operation} on ${clause.metric} takes a single value, got ${clause.values.length}`);
     }
-    described.push(`${clause.metric} ${operation} [${clause.values.join(", ")}] (applied client-side)`);
+    havingDescribed.push(`${clause.metric} ${operation} [${clause.values.join(", ")}] (applied client-side)`);
   }
 
+  // match_any ORs the `where` clauses only; `having` is applied client-side
+  // with every() on whatever rows come back, so it always ANDs on top
   if (opts.matchAny && fieldFilters.length > 1) {
     return {
       filters: [{ orFilter: { filters: fieldFilters } }],
-      describedAs: [described.join(" OR ")],
+      describedAs: [`(${described.join(" OR ")})`, ...havingDescribed],
     };
   }
   // a top-level list of filters is ANDed by GAM
-  return { filters: fieldFilters, describedAs: described };
+  return { filters: fieldFilters, describedAs: [...described, ...havingDescribed] };
 }
 
 /** Does one metric value satisfy a having clause? */

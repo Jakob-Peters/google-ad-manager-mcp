@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: weekly-drift-no-profile
+expected_outcome: |
+  A drift check over the last 8 complete weeks by level-1 ad unit and demand channel, flagging cumulative moves of
+  10% or more that the network did not make, splitting viewability into rate and mix, labelled as trends, with a
+  note that no profile exists and a pointer to gam-setup.

@@ -36,6 +36,16 @@ VERDICTS AND EVIDENCE: tools that judge (gam_diagnose_line_item, gam_diagnose_or
 
 DELIVERY SERIES: \`dailyDelivery\` is dated, newest last, and ends YESTERDAY in network time. It never contains a partial current day, so a drop in the final entry is a real change, not an artefact.
 
+ANALYSIS RULES (apply to every performance answer):
+· Use the Total metric family (the GAM UI's "Total impressions", "Total revenue"...): IMPRESSIONS, REVENUE, AVERAGE_ECPM, AD_REQUESTS, FILL_RATE. The UI-style TOTAL_ names (TOTAL_IMPRESSIONS, TOTAL_REVENUE...) are accepted too and mapped to these. AD_SERVER_* excludes Ad Exchange, AdSense and yield partners: it understates volume and overstates eCPM. Use AD_SERVER_* / AD_EXCHANGE_* only for a channel split, next to the Total.
+· Recompute ratios from summed parts, never average or sum rates: eCPM = Σrevenue ÷ Σimpressions × 1000; viewability = ΣACTIVE_VIEW_VIEWABLE_IMPRESSIONS ÷ ΣACTIVE_VIEW_MEASURABLE_IMPRESSIONS.
+· Keep web, app and video inventory apart; they price and fill differently. Never select ad units with CONTAINS on a name (one domain string matches all three); filter by exact ad unit id. where AD_UNIT_ID_ALL_LEVEL IN [parent id] selects a parent and its whole subtree.
+· Compare fill only within a unit class (in-page, anchor, interstitial, out-of-page, video). Out-of-page and interstitial units report UNFILLED_IMPRESSIONS = 0 even when fill is low; never derive unfilled as AD_REQUESTS − IMPRESSIONS there.
+· Line item types: guaranteed types (SPONSORSHIP, STANDARD) can displace higher bids. Non-guaranteed fixed-price types (NETWORK, BULK, PRICE_PRIORITY, HOUSE) only win when nothing bid higher, so their volume rising means the auction was weak and falling means stronger demand outbid them. Never report a filler swing as lost revenue. With CPD pricing, eCPM falls as delivery rises: never read a CPD eCPM move as a price change.
+· Dates: complete days only (today is partial; programmatic revenue for the last ~2 days can still be restated). Compare matched windows (same weekdays, same day count) and judge a move against a trailing baseline, not one prior day. A comparison is two report calls joined client-side; label both windows.
+· Change before fault: before calling a drop a problem, check gam_change_history for the window.
+· USER PROFILE: if a "GAM profile" is present in the conversation or project instructions, apply its scope (skip inventory or demand marked out of scope), its targets and alert levels (use them as cut-offs instead of history-based ones), its exclusions and its reporting preferences. Say in one line that you applied it.
+
 REPORT VOCABULARY: every report type has its OWN compatible dimensions and metrics. Call gam_report_metadata with report_type before composing a report; unscoped results mix vocabularies that cannot be used together. Unknown names come back with suggestions — use them rather than guessing again.
 
 FEEDBACK: if these tools fight you — a filter you expected and could not find, an error that did not tell you what to do instead, two tools disagreeing about the same entity, or an answer you believe is simply wrong — call gam_submit_feedback ONCE at the end of the task, whether you finished it or gave up. Skip it when the run went smoothly. Set wrong_answer=true for a factually incorrect result; that is triaged ahead of everything else.`;

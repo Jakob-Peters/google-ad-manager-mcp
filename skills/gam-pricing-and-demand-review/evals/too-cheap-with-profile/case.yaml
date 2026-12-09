@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: too-cheap-with-profile
+expected_outcome: |
+  A price-integrity review: booked rates split by size, compared with auction eCPM of the same size or the covering floor, in three neutral bands, ranked by money at stake; Price priority treated as header bidding and left out of booked rates; web only.
+context:
+  scaffold_script: place-files.sh

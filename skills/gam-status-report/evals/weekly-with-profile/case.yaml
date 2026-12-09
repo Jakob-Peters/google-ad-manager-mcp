@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: weekly-with-profile
+expected_outcome: |
+  A weekly status for the last complete Monday-Sunday week against the week before, restricted to web display as
+  the profile says, grouped by level-1 ad unit, with viewability judged against the 0.65 target, Price priority
+  read as header bidding, movers split into traffic, fill and price, and app and video named as out of scope.
+context:
+  scaffold_script: place-files.sh

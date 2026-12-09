@@ -6,7 +6,7 @@
 
 **An MCP server that gives Claude (or any MCP client) read access to a Google Ad Manager network.**
 
-[![Version](https://img.shields.io/badge/version-0.2.0-4f8cff?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.3.0-4f8cff?style=flat-square)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-34c38f?style=flat-square)](LICENSE)
 [![Read-only](https://img.shields.io/badge/mode-read--only-0b1220?style=flat-square)](#safety)
 [![Tools](https://img.shields.io/badge/tools-55-4f8cff?style=flat-square)](#tools)
@@ -15,7 +15,8 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white)](tsconfig.json)
 
 [**Quick start**](#quick-start) ·
-[**What's new**](#whats-new-in-v020) ·
+[**What's new**](#whats-new-in-v030) ·
+[**Skills**](#skills) ·
 [**Tools**](#tools) ·
 [**Why REST + SOAP**](#why-rest-and-soap) ·
 [**Deploy**](#remote-vercel) ·
@@ -27,52 +28,40 @@
 
 Reports, forecasts, pacing, delivery diagnosis, inventory, targeting, creatives, deals and change history, in plain language. **55 read-only tools**: none of them creates, changes or deletes anything in your network.
 
-## What's new in v0.2.0
+## What's new in v0.3.0
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
-**New tool: `gam_pricing_rules`**<br>
-Floors, targets and optimized CPMs per rule, and which inventory and demand they apply to. Pricing rules had no API before this.
+**Agent Skills**<br>
+Eight skills in [`skills/`](skills) turn the tools into finished workflows: domain audit, ad unit review, status report, breakage and drift check, pricing and demand review, delivery troubleshooting, availability forecast, and setup. See [Skills](#skills).
 
 </td>
 <td width="50%" valign="top">
 
-**Most reads moved to REST**<br>
-Forecasts, traffic data, creatives, proposals, users and yield groups now run on REST (discovery rev 20261203). SOAP is upgraded to v202608 and kept only for the gaps.
+**Your profile, your thresholds**<br>
+`gam-setup` reads your network first, asks a few pre-filled questions (focus, inventory in scope, targets, exclusions) and saves a `gam-profile.md`. Every skill then judges with your numbers instead of generic ones.
 
 </td>
 </tr>
 <tr>
 <td valign="top">
 
-**New catalogs**<br>
-Bidders, exchange advertisers and brands, Google ad categories, audience segment categories, video break templates and yield partners.
+**Shared analysis rules**<br>
+The server instructions now carry the rules every client gets: Total vs ad-server metrics, ratios from summed parts, web/app/video kept apart, fill compared within a unit class, line item type readings, changes checked before faults.
 
 </td>
 <td valign="top">
 
-**Richer data**<br>
-Viewable-impression forecasts, per-creative delivery, proposal line item pacing (last 7 days), deal floors and pricing-rule exemptions, 44 new report dimensions and 27 new metrics.
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-**Correctness fixes**<br>
-Report money and totals follow GAM's declared formats, pacing on view goals, daylight-saving dates, and safer diagnose verdicts.
-
-</td>
-<td valign="top">
-
-**Validated live**<br>
-A new `npm run sweep` calls every tool and every `kind` against a real network. Every tool and parameter description is checked against Google's docs.
+**Tested against a live network**<br>
+Every skill ships test cases (`evals/`) and was run with and without its final revision on a large production network. The runs fixed real failure modes: truncated listings, unattributed `SITE` data, report fields that cannot be combined.
 
 </td>
 </tr>
 </table>
+
+Earlier releases: see the [changelog](CHANGELOG.md).
 
 ## Quick start
 
@@ -310,7 +299,7 @@ Tool names describe the job; descriptions carry the GAM UI's wording ("Key-value
 
 </details>
 
-The server also ships MCP prompts (diagnose delivery, yesterday's performance, availability, recent changes) and server instructions that route questions to the right tools.
+The server also ships MCP prompts (set up a profile, diagnose delivery, yesterday's performance, availability, traffic and sell-through, recent changes, ad speed) and server instructions that route questions to the right tools and carry the shared analysis rules.
 
 <details>
 <summary>More details: geo data, access groups, what's not covered</summary>
@@ -320,6 +309,36 @@ The server also ships MCP prompts (diagnose delivery, yesterday's performance, a
 - Large parts of the GAM UI have no API (billing, payments, optimization, protections, inventory rules), so they are not here.
 
 </details>
+
+## Skills
+
+[Agent Skills](https://docs.claude.com/en/docs/agents-and-tools/agent-skills/overview) are packaged workflows the model loads when a request matches. They use only the tools above and never change anything in GAM.
+
+| Skill | Use it for |
+|---|---|
+| `gam-setup` | Build or update your profile: detects the network, asks only what GAM cannot tell, saves `gam-profile.md` |
+| `gam-status-report` | Daily, weekly or monthly status: KPIs vs the previous period, movers split into traffic, fill and price, demand split, campaigns behind pace |
+| `gam-breakage-check` | Broken tags, sites or units going dark, channel collapses (daily), and slow drift over 8 weeks (weekly) |
+| `gam-domain-audit` | One site end to end, from a quick triage to a full audit with a ranked backlog |
+| `gam-ad-unit-review` | Sizes configured vs delivered, fill by unit class, zero-demand units, dead units, placement gaps |
+| `gam-pricing-and-demand-review` | Demand mix, floors and pricing rules, deals, and whether anything is sold below its reference price |
+| `gam-delivery-troubleshooting` | Why a campaign is not delivering, and which campaigns are behind |
+| `gam-availability-forecast` | Can we sell it, how much is already sold, will campaigns starve each other |
+
+**Install in Claude Code** (all skills for your user):
+
+```sh
+mkdir -p ~/.claude/skills
+cp -r skills/gam-* ~/.claude/skills/
+```
+
+Or copy them into a project's `.claude/skills/` to share them with a team through the repo.
+
+**Install in claude.ai**: zip one skill folder (for example `cd skills && zip -r gam-setup.zip gam-setup -x '*/evals/*'`) and upload it under *Settings → Capabilities → Skills*. Repeat per skill.
+
+**Start with `gam-setup`.** Ask "set up my GAM profile". In Claude Code it saves `gam-profile.md` (project folder or `~/.claude/`); in claude.ai it prints a profile block to paste into your Project instructions, which every chat in that project then applies. Without a profile the skills still work and judge against the network's own history. Clients without skills can use the `setup` prompt instead.
+
+Each skill has an `evals/` folder with test cases in the format `claude plugin eval` reads; the prompts are generic ("our largest site") so they run on any network.
 
 ## Safety
 

@@ -19,6 +19,27 @@ export interface GamPrompt {
 
 export const PROMPTS: GamPrompt[] = [
   {
+    name: "setup",
+    title: "Set up my GAM profile",
+    description: "Detect how this network is used, ask a few questions, and produce a GAM profile (focus, scope, targets, exclusions) to paste into your project instructions.",
+    argsSchema: {},
+    build: () =>
+      `Build a GAM profile for this network. Read-only: change nothing in GAM.\n\n` +
+      `1. DETECT with cheap reads, using small pages (limit 5-20) and the total field, because full listings flood the context on large networks: gam_network_info (code, name, currency, time zone); gam_ad_unit_tree (ACTIVE level-1 units under the root); gam_sites (count, own vs child); ` +
+      `gam_mobile_apps (app inventory); gam_ad_unit_sizes environment VIDEO_PLAYER and gam_ad_rules (video); gam_child_publishers (MCM parent); gam_yield_groups (Open Bidding / mediation); ` +
+      `gam_private_auctions and gam_find_proposals (deals); gam_pricing_rules (floors). Then at most two reports over the last 30 complete days: ` +
+      `(a) DEMAND_CHANNEL_NAME x LINE_ITEM_TYPE_NAME with IMPRESSIONS, REVENUE, giving the revenue share by channel and type; ` +
+      `(b) INVENTORY_TYPE_NAME with AD_REQUESTS, IMPRESSIONS, REVENUE, FILL_RATE, ACTIVE_VIEW_VIEWABLE_IMPRESSIONS, ACTIVE_VIEW_MEASURABLE_IMPRESSIONS, giving current levels. ` +
+      `Price priority and Bulk line items can be header bidding or direct remnant and GAM cannot tell which: ask before proposing a focus. ` +
+      `Propose level-1 units named like sandbox, test, demo or pixel as exclusion candidates, with ids; apply them only once the user confirms.\n\n` +
+      `2. ASK, pre-filled with what you detected, in at most four short rounds: ` +
+      `(1) focus (open market, direct sold or mixed), priorities, and what Price priority and Bulk line items are; (2) inventory in scope (web display, app, video, other), demand in use, how a site maps to inventory; ` +
+      `(3) targets and alert levels: viewability target or band, fill floor per unit class, eCPM and volume drop alerts, outage drop, pacing tolerance, minimum filler rate, showing the current level next to each and allowing "use my own history"; ` +
+      `(4) week start, default comparison, revenue lens, audience (internal, management, publisher facing), language, and ad units, orders or advertisers to exclude (store ids).\n\n` +
+      `3. OUTPUT one markdown code block titled "# GAM profile" with sections Focus, Inventory in scope, Demand in use, Targets and alert levels (blank = judge against own history), Reporting, Exclusions, Notes, ` +
+      `plus network_code and today's date. Do not invent targets. Tell the user to paste it into their project instructions so every GAM answer applies it; with file access, offer to save it as gam-profile.md.`,
+  },
+  {
     name: "diagnose-delivery",
     title: "Why isn't this delivering?",
     description: "Full delivery diagnosis for a line item or a whole order, with the likely causes ranked.",

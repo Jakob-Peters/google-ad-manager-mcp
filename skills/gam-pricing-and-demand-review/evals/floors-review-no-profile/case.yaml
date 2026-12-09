@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: floors-review-no-profile
+expected_outcome: |
+  A floors review: active pricing rules with what they cover, overlaps, network-wide rules, floors far above or below realised eCPM, yield group manual CPMs, deals exempt from floors; no profile noted.

@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: no-file-access-paste
+expected_outcome: |
+  One code block starting with "# GAM profile" for the user to paste into Project instructions: focus
+  open_market, web display only, viewability_target 0.60, other targets blank, network facts from GAM.

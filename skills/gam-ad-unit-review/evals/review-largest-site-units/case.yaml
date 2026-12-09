@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: review-largest-site-units
+expected_outcome: |
+  A configuration review of the largest site's subtree: units listed with ids, up to ~30 read with gam_get_ad_unit, configured vs delivered sizes, fill compared within unit class against a network class median, zero-demand tree applied, dead and suggested units, placement gaps; findings capped at 8.
+context:
+  scaffold_script: place-files.sh

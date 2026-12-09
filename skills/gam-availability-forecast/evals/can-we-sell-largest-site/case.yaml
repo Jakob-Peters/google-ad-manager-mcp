@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: can-we-sell-largest-site
+expected_outcome: |
+  The site resolved to its ad unit id, one gam_forecast_availability with explicit ad units, 300x250, 1-31 January; available vs matched vs requested; a plain yes / partly / no; caveats passed on.
