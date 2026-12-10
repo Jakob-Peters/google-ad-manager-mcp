@@ -10,6 +10,7 @@ Agent Skills: finished workflows on top of the tools, plus a profile that tailor
 - **`skills/`** with eight Agent Skills: `gam-setup`, `gam-status-report`, `gam-breakage-check`, `gam-domain-audit`, `gam-ad-unit-review`, `gam-pricing-and-demand-review`, `gam-delivery-troubleshooting` and `gam-availability-forecast`. Install by copying them to `~/.claude/skills` (Claude Code) or uploading a zip per skill (claude.ai).
 - **GAM profile.** `gam-setup` detects the network (sites, apps, video, MCM, deals, floors, demand mix and current levels from two reports), asks up to four rounds of pre-filled questions and saves `gam-profile.md`, or prints it for claude.ai Project instructions. Every skill applies its scope, targets, exclusions and reporting preferences; without one they judge against the network's own history.
 - **`setup` prompt** for clients without skills support.
+- **`examples/`**: one example output per skill, on a fictional network.
 - **Test cases** for every skill in `skills/<name>/evals/`, in the format `claude plugin eval` reads.
 
 ### Changed

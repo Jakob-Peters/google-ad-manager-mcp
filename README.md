@@ -338,6 +338,8 @@ Or copy them into a project's `.claude/skills/` to share them with a team throug
 
 **Start with `gam-setup`.** Ask "set up my GAM profile". In Claude Code it saves `gam-profile.md` (project folder or `~/.claude/`); in claude.ai it prints a profile block to paste into your Project instructions, which every chat in that project then applies. Without a profile the skills still work and judge against the network's own history. Clients without skills can use the `setup` prompt instead.
 
+See [`examples/`](examples) for what each skill returns, on a made-up network.
+
 Each skill has an `evals/` folder with test cases in the format `claude plugin eval` reads; the prompts are generic ("our largest site") so they run on any network.
 
 ## Safety
