@@ -2,7 +2,7 @@
 
 Changes to the tools, their inputs and outputs, and their behaviour.
 
-## 0.3.0 — unreleased
+## 0.3.0 — 2026-12-10
 
 Agent Skills: finished workflows on top of the tools, plus a profile that tailors them to each network. Tools gained `TOTAL_` metric aliases; three tool descriptions were corrected (see Fixed).
 
