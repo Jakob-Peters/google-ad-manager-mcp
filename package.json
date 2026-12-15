@@ -1,7 +1,7 @@
 {
   "name": "google-ad-manager-mcp",
-  "version": "1.0.0",
-  "description": "MCP server for the Google Ad Manager API (REST-first, SOAP for the gaps). Read-only reporting, forecasting and troubleshooting for Claude and other MCP clients.",
+  "version": "1.0.1",
+  "description": "MCP server for the Google Ad Manager API (REST-first, SOAP for the gaps). Reporting, forecasting and troubleshooting for Claude and other MCP clients, plus opt-in write tools that plan, confirm, apply and verify every change.",
   "type": "module",
   "engines": {
     "node": ">=22"

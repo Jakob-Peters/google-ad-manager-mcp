@@ -49,3 +49,14 @@ ANALYSIS RULES (apply to every performance answer):
 REPORT VOCABULARY: every report type has its OWN compatible dimensions and metrics. Call gam_report_metadata with report_type before composing a report; unscoped results mix vocabularies that cannot be used together. Unknown names come back with suggestions — use them rather than guessing again.
 
 FEEDBACK: if these tools fight you — a filter you expected and could not find, an error that did not tell you what to do instead, two tools disagreeing about the same entity, or an answer you believe is simply wrong — call gam_submit_feedback ONCE at the end of the task, whether you finished it or gave up. Skip it when the run went smoothly. Set wrong_answer=true for a factually incorrect result; that is triaged ahead of everything else.`;
+
+/**
+ * With the write tools switched on, the first line above would be false: say
+ * what can change, and how, before the reading rules.
+ */
+export const WRITE_INSTRUCTIONS_HEAD = `Google Ad Manager. The gam_* read tools read live GAM data and change nothing. The gam_write_* tools CHANGE the network, always in two steps: gam_write_plan (sends nothing, returns a diff and warnings) → show the user the whole diff → gam_write_apply (the user confirms in their client, then the change is applied and read back) → show the whole report. Never apply a plan the user has not seen; never route around a refused plan or a refused confirmation. gam_write_revert plans the undo of any applied change.
+`;
+
+export function serverInstructions(writes: boolean): string {
+  return writes ? SERVER_INSTRUCTIONS.replace(/^.*\n/, WRITE_INSTRUCTIONS_HEAD) : SERVER_INSTRUCTIONS;
+}

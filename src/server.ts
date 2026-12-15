@@ -6,7 +6,7 @@ import { createGamMcpServer } from "./mcp-factory.js";
 
 /**
  * google-ad-manager-mcp — stdio MCP server exposing the Google Ad Manager API as
- * neutral, read-only tools (REST-first, SOAP gap-filler).
+ * neutral read tools (REST-first, SOAP gap-filler), plus opt-in write tools.
  *
  * Boots and lists tools WITHOUT credentials; GAM access is lazy per tool call.
  */

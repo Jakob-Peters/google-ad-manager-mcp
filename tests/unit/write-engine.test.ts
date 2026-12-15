@@ -706,3 +706,14 @@ describe("gaps from the IO stress runs", async () => {
     expect(searchStems("Sondergaard")).toContain("nderg");
   });
 });
+
+describe("server instructions follow the write switch", async () => {
+  const { serverInstructions } = await import("../../src/instructions.js");
+  it("says read-only only when the write tools are off", () => {
+    expect(serverInstructions(false)).toMatch(/^Google Ad Manager, read-only/);
+    const w = serverInstructions(true);
+    expect(w).not.toMatch(/nothing here mutates/);
+    expect(w).toMatch(/gam_write_\* tools CHANGE the network/);
+    expect(w).toMatch(/ROUTING/);
+  });
+});

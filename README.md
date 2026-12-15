@@ -6,10 +6,10 @@
 
 **An MCP server that gives Claude (or any MCP client) read access to a Google Ad Manager network.**
 
-[![Version](https://img.shields.io/badge/version-1.0.0-4f8cff?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.0.1-4f8cff?style=flat-square)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-34c38f?style=flat-square)](LICENSE)
-[![Read-only](https://img.shields.io/badge/mode-read--only-0b1220?style=flat-square)](#safety)
-[![Tools](https://img.shields.io/badge/tools-55-4f8cff?style=flat-square)](#tools)
+[![Mode](https://img.shields.io/badge/mode-read%20%2B%20opt--in%20write-0b1220?style=flat-square)](#safety)
+[![Tools](https://img.shields.io/badge/tools-55%20read%20%2B%205%20write-4f8cff?style=flat-square)](#tools)
 [![MCP](https://img.shields.io/badge/MCP-compatible-7c5cff?style=flat-square)](https://modelcontextprotocol.io)
 [![Node](https://img.shields.io/badge/node-%E2%89%A522-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white)](tsconfig.json)
@@ -93,7 +93,7 @@ You need a Google Cloud service account with a JSON key, added in GAM under **Ad
 | `GOOGLE_PRIVATE_KEY` | The private key from the JSON key file, `\n`-escaped on one line |
 | `GOOGLE_AD_MANAGER_NETWORK_CODE` | Your network code |
 
-The server reads `.env` from its own directory. It starts and lists tools without credentials; tools return an actionable error until `.env` is filled in. See [`.env.example`](.env.example) for the optional settings.
+The server reads `.env` from its own directory. It starts and lists tools without credentials; tools return an actionable error until `.env` is filled in. See [`.env.example`](.env.example) for the optional settings, including the write switches (`GAM_WRITE_*`); writes need a service account role that can edit what you want to change.
 
 ### Local (stdio)
 
@@ -163,14 +163,14 @@ With neither set, the endpoint refuses every request.
 
 ```mermaid
 flowchart LR
-    C["Claude / any MCP client"] -->|MCP| S["google-ad-manager-mcp<br/>55 read-only tools"]
-    S -->|"most reads"| R["GAM REST API (beta)<br/>rev 20261203"]
+    C["Claude / any MCP client"] -->|MCP| S["google-ad-manager-mcp<br/>55 read tools + 5 opt-in write tools"]
+    S -->|"most reads, all writes"| R["GAM REST API (beta)<br/>rev 20261210"]
     S -->|"only the gaps"| P["GAM SOAP API<br/>v202608"]
     R --> G[("Your GAM network")]
     P --> G
 ```
 
-Google's new [Ad Manager REST API](https://developers.google.com/ad-manager/api/beta/reference/rest) (`admanager.googleapis.com/v1`) is still in beta and does not cover everything yet. As of discovery revision 20261203 it handles forecasting, creatives, proposals, users and yield groups, but a few things are still SOAP-only:
+Google's new [Ad Manager REST API](https://developers.google.com/ad-manager/api/beta/reference/rest) (`admanager.googleapis.com/v1`) is still in beta and does not cover everything yet. As of discovery revision 20261210 it handles forecasting, creatives, proposals, users and yield groups, but a few things are still SOAP-only:
 
 - PQL, which also powers `gam_change_history`
 - ads.txt diagnostics
@@ -301,13 +301,28 @@ Tool names describe the job; descriptions carry the GAM UI's wording ("Key-value
 
 </details>
 
+<details>
+<summary><b>Write</b> (5, off unless <code>GAM_WRITE_ENABLED=true</code>)</summary>
+
+| Tool | What it does |
+|---|---|
+| `gam_write_plan` | Plans a change, a booking (order + line items) or a batch: sends nothing, returns the full diff, warnings and checks |
+| `gam_write_apply` | Applies a plan after the user confirms it in their client, reads the result back and reports every changed field |
+| `gam_write_revert` | Plans the undo of an applied change from the logged snapshot |
+| `gam_write_log` | The local write log (plans and changes, before/after) and the audit trail check |
+| `gam_write_assets` | The creative files plans may use: real type and pixel size of each |
+
+How the write flow works, the switches and the production sandbox: [docs/write-tools.md](docs/write-tools.md).
+
+</details>
+
 The server also ships MCP prompts (set up a profile, diagnose delivery, yesterday's performance, availability, traffic and sell-through, recent changes, ad speed) and server instructions that route questions to the right tools and carry the shared analysis rules.
 
 <details>
 <summary>More details: geo data, access groups, what's not covered</summary>
 
 - `gam_geo_lookup` answers Danish, Swedish and Norwegian locations from an offline pack (`data/geo-nordic.json`) and everything else from the live API.
-- Every tool carries MCP `annotations` (`readOnlyHint` and friends) and `_meta["gam/group"]`: `read`, `reporting` (`gam_run_report`, `gam_saved_reports`, `gam_report_metadata`) or `write` (none yet). A proxy in front of the server can use them to gate tools per user. The map lives in `src/tools/groups.ts`.
+- Every tool carries MCP `annotations` (`readOnlyHint` and friends) and `_meta["gam/group"]`: `read`, `reporting` (`gam_run_report`, `gam_saved_reports`, `gam_report_metadata`) or `write` (the five `gam_write_*` tools, registered only when writes are switched on). A proxy in front of the server can use them to gate tools per user. The map lives in `src/tools/groups.ts`.
 - Large parts of the GAM UI have no API (billing, payments, optimization, protections, inventory rules), so they are not here.
 
 </details>
@@ -349,7 +364,8 @@ Each skill has an `evals/` folder with test cases in the format `claude plugin e
 
 ## Safety
 
-- **Read-only.** No tool creates, updates or deletes line items, orders, creatives, ad units, targeting or any other network setting. The only things the server creates are report and forecast jobs: reports are hidden, API-only definitions reused across identical runs, and forecasts are computed without saving anything. The service account needs no edit permissions, only view access and permission to run reports.
+- **Read-only by default.** The 55 read tools never create, update or delete line items, orders, creatives, ad units, targeting or any other network setting. The only things they create are report and forecast jobs: reports are hidden, API-only definitions reused across identical runs, and forecasts are computed without saving anything. For reads, the service account needs no edit permissions, only view access and permission to run reports.
+- **Writes only when switched on.** The write tools are not even registered unless `GAM_WRITE_ENABLED=true`. Then every write is planned first (nothing sent), confirmed by the user in their client, checked for drift, applied, read back and logged for undo. They write to the test network unless production is switched on separately, and production writes stay inside a sandbox the server enforces. See [docs/write-tools.md](docs/write-tools.md).
 - **One network.** Tools only address `GOOGLE_AD_MANAGER_NETWORK_CODE` (and `GAM_TEST_NETWORK_CODE` when set).
 - **Rate-limited.** Every call goes through a queue, because GAM quotas are shared across the network and with the UI.
 

@@ -2,6 +2,12 @@
 
 Changes to the tools, their inputs and outputs, and their behaviour.
 
+## 1.0.1 — 2026-12-15
+
+### Fixed
+- With the write tools switched on, the server instructions no longer tell the client that nothing can change: they say which tools write and how (plan, user confirms, apply, report).
+- README, banner and package description describe the opt-in write tools instead of a read-only server; the README lists the write tools, the API revision (20261210) and the access group they carry.
+
 ## 1.0.0 — 2026-12-15
 
 ### Added

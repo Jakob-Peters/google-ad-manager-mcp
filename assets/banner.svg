@@ -29,6 +29,6 @@
   <text x="72" y="126" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="56" font-weight="700" fill="#ffffff">Google Ad Manager MCP</text>
   <rect x="72" y="146" width="120" height="6" rx="3" fill="url(#accent)"/>
   <text x="72" y="196" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="24" fill="#c9d4e5">Ask Claude about your ad server: reports, forecasts, pacing,</text>
-  <text x="72" y="228" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="24" fill="#c9d4e5">delivery diagnosis, inventory and deals.</text>
-  <text x="72" y="272" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" fill="#7f93b3">55 read-only tools · REST first, SOAP for the gaps · open source</text>
+  <text x="72" y="228" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="24" fill="#c9d4e5">delivery diagnosis, inventory, deals and safe bookings.</text>
+  <text x="72" y="272" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" fill="#7f93b3">55 read tools · 5 opt-in write tools · REST first · open source</text>
 </svg>
