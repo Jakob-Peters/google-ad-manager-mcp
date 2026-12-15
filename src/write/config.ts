@@ -1,0 +1,85 @@
+import { join } from "node:path";
+import { allowedNetworkCodes, getNetworkCode, getTestNetworkCode } from "../config.js";
+
+/**
+ * Write guardrails, layer 1: nothing can write unless it is switched on.
+ *
+ *   GAM_WRITE_ENABLED=true          — off by default. Off = the write tools are
+ *                                     not registered at all, so a client never
+ *                                     sees them.
+ *   GAM_WRITE_NETWORKS=a,b          — the only networks a write may touch.
+ *                                     Default: GAM_TEST_NETWORK_CODE alone.
+ *   GAM_WRITE_ALLOW_PRODUCTION=true — the production network
+ *                                     (GOOGLE_AD_MANAGER_NETWORK_CODE) needs
+ *                                     this AND to be listed above. Two switches,
+ *                                     on purpose.
+ *   GAM_WRITE_SUITES=a,b            — which entity suites are switched on.
+ *                                     Default: the suites verified so far.
+ *   GAM_WRITE_LOG=path              — the append-only plan/change log that
+ *                                     rollback reads. Default .gam-write-log.jsonl
+ *                                     in the repo root (gitignored).
+ *
+ * Writes are refused on Vercel: the log needs a durable filesystem, and a
+ * write that cannot be rolled back is not allowed.
+ */
+
+export const VERIFIED_SUITES = ["campaign", "key_values", "creatives", "inventory", "yield", "admin"] as const;
+/** Built; switched on with GAM_WRITE_SUITES until verified end to end. */
+export const ALL_SUITES = [...VERIFIED_SUITES, "deals", "users", "audiences", "video", "forecasting", "proposals", "mcm", "ad_review", "extras"] as const;
+
+function env(name: string): string | undefined {
+  const v = process.env[name];
+  return v && v.trim() ? v.trim() : undefined;
+}
+
+function list(name: string): string[] | undefined {
+  const raw = env(name);
+  return raw ? raw.split(",").map((s) => s.trim()).filter(Boolean) : undefined;
+}
+
+export function writesEnabled(): boolean {
+  return env("GAM_WRITE_ENABLED") === "true" && !process.env.VERCEL;
+}
+
+export function writeNetworks(): string[] {
+  const test = getTestNetworkCode();
+  return list("GAM_WRITE_NETWORKS") ?? (test ? [test] : []);
+}
+
+export function enabledSuites(): string[] {
+  return list("GAM_WRITE_SUITES") ?? [...VERIFIED_SUITES];
+}
+
+export function writeLogPath(): string {
+  return env("GAM_WRITE_LOG") ?? join(process.cwd(), ".gam-write-log.jsonl");
+}
+
+/** Throws unless a write to this network is allowed right now. */
+export function assertWritableNetwork(networkCode: string): void {
+  if (!writesEnabled()) {
+    throw new Error("Writes are disabled. Set GAM_WRITE_ENABLED=true (local runs only) to enable them.");
+  }
+  if (!allowedNetworkCodes().includes(networkCode) || !writeNetworks().includes(networkCode)) {
+    throw new Error(
+      `Network ${networkCode} is not in GAM_WRITE_NETWORKS (${writeNetworks().join(", ") || "empty"}). ` +
+        "Writes default to the test network only.",
+    );
+  }
+  let production: string | undefined;
+  try {
+    production = getNetworkCode();
+  } catch {
+    production = undefined;
+  }
+  if (networkCode === production && env("GAM_WRITE_ALLOW_PRODUCTION") !== "true") {
+    throw new Error(
+      `Network ${networkCode} is the production network. Writes there need GAM_WRITE_ALLOW_PRODUCTION=true as well as GAM_WRITE_NETWORKS.`,
+    );
+  }
+}
+
+export function defaultWriteNetwork(): string {
+  const first = writeNetworks()[0];
+  if (!first) throw new Error("No write network configured: set GAM_TEST_NETWORK_CODE or GAM_WRITE_NETWORKS.");
+  return first;
+}

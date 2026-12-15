@@ -877,7 +877,7 @@
  },
  {
   "name": "DEMAND_SOURCE",
-  "description": "Demand source. Corresponds to \"Demand source value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `ADS_TRAFFIC_NAVIGATOR` Data format: `ENUM`"
+  "description": "Demand source. Corresponds to \"Demand source value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `ADS_TRAFFIC_NAVIGATOR`, `HISTORICAL` Data format: `ENUM`"
  },
  {
   "name": "DEMAND_SOURCE_ALL",
@@ -885,7 +885,7 @@
  },
  {
   "name": "DEMAND_SOURCE_NAME",
-  "description": "Demand source name. Corresponds to \"Demand source\" in the Ad Manager UI. Compatible with the following report types: `ADS_TRAFFIC_NAVIGATOR` Data format: `STRING`"
+  "description": "Demand source name. Corresponds to \"Demand source\" in the Ad Manager UI. Compatible with the following report types: `ADS_TRAFFIC_NAVIGATOR`, `HISTORICAL` Data format: `STRING`"
  },
  {
   "name": "DEMAND_SUBCHANNEL",
@@ -2056,14 +2056,6 @@
   "description": "The localized name of whether a third-party cookie or device ID was present on a given ad request. Corresponds to \"Third-party ID status\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
  },
  {
-  "name": "TOPICS_STATUS",
-  "description": "Deprecated: No longer supported. Reports the status of Topics in the ad request. Corresponds to \"Topics status value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM`"
- },
- {
-  "name": "TOPICS_STATUS_NAME",
-  "description": "Deprecated: No longer supported. The localized name of the status of Topics in the ad request. Corresponds to \"Topics status\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
- },
- {
   "name": "TOP_PRIVATE_DOMAIN",
   "description": "Inventory top private domain dimension Corresponds to \"Domain\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL`, `OFF_PROPERTY_CAMPAIGNS`, `PRIVACY_AND_MESSAGING` Data format: `STRING`"
  },
@@ -2298,10 +2290,6 @@
  {
   "name": "YOUTUBE_POSITION_OF_POD",
   "description": "The position of the pod in the video stream. For example pre-roll, mid-roll, post-roll. Corresponds to \"Position of pod (YouTube)\" in the Ad Manager UI. Compatible with the following report types: `YOUTUBE_CONSOLIDATED` Data format: `STRING`"
- },
- {
-  "name": "ADVERTISER_DOMAIN_NAME",
-  "description": "Deprecated: Use `LANDING_PAGE_DOMAIN` instead. The domain name of the advertiser."
  },
  {
   "name": "LINE_ITEM_CUSTOM_FIELD_0_OPTION_ID",

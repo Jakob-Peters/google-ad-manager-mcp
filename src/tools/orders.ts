@@ -26,7 +26,7 @@ interface RestOrder {
   currencyCode?: string;
   startTime?: string;
   endTime?: string;
-  unlimitedEndTime?: boolean;
+  endTimeUnlimited?: boolean;
   externalOrderId?: string;
   poNumber?: string;
   status?: string;
@@ -49,7 +49,7 @@ function assertId(name: string, value: string): void {
 }
 
 function shapeOrder(o: RestOrder) {
-  const unlimited = o.unlimitedEndTime || o.endTime?.startsWith("9999-");
+  const unlimited = o.endTimeUnlimited || o.endTime?.startsWith("9999-");
   return {
     id: idFromResourceName(o.name),
     name: o.displayName,

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: extend-and-cap
+expected_outcome: |
+  The line item is read first, the end date moves two weeks, a daily cap of 2 is set, Denmark is added while the ad units stay, the forecast is checked, and the full report and the line item's final state are shown.

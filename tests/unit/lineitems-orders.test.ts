@@ -152,7 +152,7 @@ describe("gam_find_orders / gam_get_order", () => {
     totalClicksDelivered: "5",
     currencyCode: "EUR",
     startTime: "2026-01-01T00:00:00Z",
-    unlimitedEndTime: true,
+    endTimeUnlimited: true,
   };
 
   it("shapes order rows with resource-name → id resolution and team filter via has-operator", async () => {

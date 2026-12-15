@@ -9,7 +9,7 @@ import type { GamTool } from "./registry.js";
  *
  *   read      — reads Google Ad Manager data
  *   reporting — runs / lists / downloads reports
- *   write     — creates / updates / deletes Google Ad Manager state (none yet)
+ *   write     — changes Google Ad Manager state (registered only when GAM_WRITE_ENABLED=true)
  *
  * Every tool in ALL_TOOLS must appear here: the registry refuses to register a
  * tool without a group, and tests/unit/tool-annotations.test.ts asserts the
@@ -117,6 +117,11 @@ const READ_ONLY: ToolAnnotations = {
 const ANNOTATION_OVERRIDES: Readonly<Record<string, Partial<ToolAnnotations>>> = {
   // Appends a feedback entry per call — not read-only, not idempotent, never destructive.
   gam_submit_feedback: { readOnlyHint: false, idempotentHint: false },
+  // Write tools: only apply changes GAM. Plan and revert read GAM and append to the local log.
+  gam_write_plan: { readOnlyHint: true, idempotentHint: false },
+  gam_write_revert: { readOnlyHint: true, idempotentHint: false },
+  gam_write_log: { readOnlyHint: true },
+  gam_write_apply: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
 };
 
 /** "gam_find_line_items" → "GAM: find line items". */
@@ -124,8 +129,17 @@ export function titleFor(name: string): string {
   return `GAM: ${name.replace(/^gam_/, "").replace(/_/g, " ")}`;
 }
 
+/** The write tools (src/tools/write.ts). Kept apart: they exist only when writes are switched on. */
+export const WRITE_TOOL_GROUPS: Readonly<Record<string, ToolGroup>> = {
+  gam_write_plan: "write",
+  gam_write_apply: "write",
+  gam_write_revert: "write",
+  gam_write_log: "write",
+  gam_write_assets: "write",
+};
+
 export function groupFor(tool: Pick<GamTool, "name">): ToolGroup {
-  const group = TOOL_GROUPS[tool.name];
+  const group = TOOL_GROUPS[tool.name] ?? WRITE_TOOL_GROUPS[tool.name];
   if (!group) {
     throw new Error(`Tool ${tool.name} has no access group — add it to src/tools/groups.ts`);
   }

@@ -26,7 +26,6 @@ function sizeLabel(size: RestSize | undefined): string | undefined {
 
 interface RestAdUnit {
   name?: string;
-  adUnitId?: string;
   displayName?: string;
   adUnitCode?: string;
   status?: string;
@@ -52,7 +51,6 @@ interface RestAdUnit {
 
 interface RestPlacement {
   name?: string;
-  placementId?: string;
   displayName?: string;
   placementCode?: string;
   status?: string;
@@ -101,7 +99,7 @@ export const getAdUnitTool = defineTool({
 
     return {
       networkCode,
-      id: unit.adUnitId ?? idFromResourceName(unit.name),
+      id: idFromResourceName(unit.name),
       name: unit.displayName,
       code: unit.adUnitCode,
       status: unit.status,
@@ -166,7 +164,7 @@ export const findPlacementsTool = defineTool({
     const rows = items.map((p) => {
       const unitIds = (p.targetedAdUnits ?? []).map((u) => idFromResourceName(u)).filter(Boolean);
       return {
-        id: p.placementId ?? idFromResourceName(p.name),
+        id: idFromResourceName(p.name),
         name: p.displayName,
         code: p.placementCode,
         status: p.status,

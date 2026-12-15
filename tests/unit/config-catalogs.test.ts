@@ -96,7 +96,7 @@ describe("gam_admin_config", () => {
 
   it("skips the displayName filter for signal_mappings (the resource has none)", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      json({ entitySignalsMappings: [{ name: "networks/1111/entitySignalsMappings/8", entitySignalsMappingId: "8", taxonomyCategoryIds: ["1000496"], audienceSegmentId: "77" }] }),
+      json({ entitySignalsMappings: [{ name: "networks/1111/entitySignalsMappings/8", taxonomyCategories: ["networks/1111/taxonomyCategories/1000496"], audienceSegment: "networks/1111/audienceSegments/77" }] }),
     );
     const result = (await adminConfigTool.handler({ kind: "signal_mappings", search: "x" })) as { items: Array<Record<string, unknown>> };
     expect(url()).not.toContain("displayName");

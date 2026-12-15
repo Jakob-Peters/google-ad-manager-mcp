@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: swap-creative
+expected_outcome: |
+  A new creative is made from the v2 banner for the same advertiser and attached; the old attachment is deactivated, not deleted; every change and the final creative setup are shown.

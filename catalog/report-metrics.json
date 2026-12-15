@@ -540,10 +540,6 @@
   "description": "Total downloaded impressions delivered by the Ad Server before spam filtering. Corresponds to \"Ad server unfiltered downloaded impressions\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
  },
  {
-  "name": "AD_SERVER_UNFILTERED_IMPRESSIONS",
-  "description": "Deprecated: This metric has been renamed to `AD_SERVER_UNFILTERED_DOWNLOADED_IMPRESSIONS`. The server will normalize any requests using this value to `AD_SERVER_UNFILTERED_DOWNLOADED_IMPRESSIONS`. This value will be removed on or after October 1, 2025."
- },
- {
   "name": "AD_SERVER_UNFILTERED_TRACKED_ADS",
   "description": "Deprecated: Use `AD_SERVER_UNFILTERED_DOWNLOADED_IMPRESSIONS` instead. The number of tracked ads delivered by the ad server before invalid traffic filtrations. This value will be removed on or after January 1, 2027. Corresponds to \"Ad server unfiltered tracked ads\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `INTEGER`"
  },

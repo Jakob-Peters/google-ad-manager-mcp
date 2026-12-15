@@ -10,8 +10,8 @@ Price review · network · web display · 2–29 Nov (28 days) vs the 28 days be
 
 | Band | Order | Type | Rate | Size | Impressions | Reference |
 |---|---|---|---|---|---|---|
-| Below the covering floor | Greenleaf Grocers – Midscroll mobile 2026 | Standard | €2.20 CPM | 300x240 | 8.4M | Midscroll floor €2.60; midscroll deals €3.50–4.00 |
-| Below reference, above floor | Fjord Furniture – Topscroll | Bulk (CPC) | ≈ €1.25 eCPM | 300x220 | 3.1M | Topscroll floor €1.20; direct topscroll from €4.80 |
+| Below the covering floor | Greenleaf Grocers – Midscroll mobile 2026 | Standard | €2.20 CPM | 300x600 | 8.4M | Midscroll floor €2.60; midscroll deals €3.50–4.00 |
+| Below reference, above floor | Fjord Furniture – Topscroll | Bulk (CPC) | ≈ €1.25 eCPM | 300x250 | 3.1M | Topscroll floor €1.20; direct topscroll from €4.80 |
 | Below reference, above floor | Brightway Shoes – Display filler | Bulk | €0.40 CPM | 300x250, 300x600 | 6.9M | Ad Exchange on the same sizes €0.80–1.60 |
 
 - **Greenleaf Grocers:** €0.40 below the floor on 8.4M impressions = about €3.4k at stake *if* programmatic would really pay the floor. Likely a negotiated annual rate. **Owner:** sales, at renewal.

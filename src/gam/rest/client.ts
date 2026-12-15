@@ -3,6 +3,7 @@ import { getAccessToken } from "../auth.js";
 import { GamError, translateError } from "../errors.js";
 import { forecastQueue, gamQueue, testNetworkQueue, type RequestQueue } from "../queue.js";
 import { log } from "../../log.js";
+import { audited } from "../../write/audit.js";
 
 /**
  * Thin fetch wrapper for admanager.googleapis.com/v1 (Beta).
@@ -97,11 +98,30 @@ export async function restGet(path: string, networkCode: string, options: RestLi
   return queueFor(networkCode).add(() => doFetch(url.toString(), { method: "GET" }, `GET ${path}`), `GET ${path}`);
 }
 
+/** POSTs that change GAM: creates (no ":verb") and batch actions. Forecasts and report runs are reads. */
+const isWritePost = (path: string) => !path.includes(":") || /:batch/.test(path);
+
 export async function restPost(path: string, networkCode: string, body?: unknown): Promise<unknown> {
   const url = `${GAM_REST_BASE}/${path}`;
-  return queueFor(networkCode, path).add(
-    () => doFetch(url, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) }, `POST ${path}`),
-    `POST ${path}`,
+  const send = () =>
+    queueFor(networkCode, path).add(
+      () => doFetch(url, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) }, `POST ${path}`),
+      `POST ${path}`,
+      isWritePost(path),
+    );
+  return isWritePost(path) ? audited("POST", path, networkCode, body, send) : send();
+}
+
+/** PATCH {base}/{path}?updateMask=… — only the masked fields change. */
+export async function restPatch(path: string, networkCode: string, body: unknown, updateMask: string[]): Promise<unknown> {
+  const url = new URL(`${GAM_REST_BASE}/${path}`);
+  url.searchParams.set("updateMask", updateMask.join(","));
+  return audited("PATCH", `${path}?updateMask=${updateMask.join(",")}`, networkCode, body, () =>
+    queueFor(networkCode, path).add(
+      () => doFetch(url.toString(), { method: "PATCH", body: JSON.stringify(body) }, `PATCH ${path}`),
+      `PATCH ${path}`,
+      true,
+    ),
   );
 }
 

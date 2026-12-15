@@ -230,7 +230,6 @@ export const adRulesTool = defineRestListTool<RestAdRule & RestAdSpot & RestBrea
 interface RestTaxonomyCategory {
   name?: string;
   displayName?: string;
-  taxonomyCategoryId?: string;
   parentTaxonomyCategoryId?: string;
   ancestorNames?: string[];
   ancestorTaxonomyCategoryIds?: string[];
@@ -279,7 +278,7 @@ export const taxonomyCategoriesTool = defineRestListTool<RestTaxonomyCategory & 
           childIds: (raw.children ?? []).map(idFromResourceName),
         }
       : {
-    id: raw.taxonomyCategoryId ?? idFromResourceName(raw.name),
+    id: idFromResourceName(raw.name),
     name: raw.displayName,
     parentId: raw.parentTaxonomyCategoryId,
     ...renderPath([...(raw.ancestorNames ?? []), raw.displayName]),

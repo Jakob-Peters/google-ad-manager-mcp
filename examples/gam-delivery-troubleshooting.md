@@ -19,7 +19,7 @@ How I checked: listed all 214 delivering Standard line items, screened delivered
 | **North Hearing – Always On (70000203)** | 31 Dec | 74% vs 81%, **0 delivered since 30 Nov** | – | **All 4 creatives have end dates that already passed** (30 Sep, 30 Nov) | Trafficker: today |
 
 ### Not forecast
-- **Lakeside Funeral Home (70000455):** GAM refused the forecast because the line item targets ad unit `mobile_1` *and* its parent `lakesidetimes.example`. A targeting error to clean up.
+- **Lakeside Funeral Home (70000455):** GAM refused the forecast because the line item targets ad unit `rectangle_1` *and* its parent `lakesidetimes.example`. A targeting error to clean up.
 
 ### Should catch up (watch only)
 Sunrise Bakery, Metro Pharmacy, Harbour Ferries, North Coast Tourism, Elmwood School, Valley Insurance.

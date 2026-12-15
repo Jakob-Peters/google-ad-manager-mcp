@@ -98,16 +98,16 @@ describe("buildReportFilters — dimension filters go to GAM", () => {
 describe("applyHaving — client-side, and honest about its scope", () => {
   const columns = ["AD_UNIT_NAME", "IMPRESSIONS"];
   const rows: unknown[][] = [
-    ["Billboard_1", 38030],
-    ["Billboard_2", 53436],
-    ["Billboard_3", 9720],
+    ["Slot_1", 38030],
+    ["Slot_2", 53436],
+    ["Slot_3", 9720],
   ];
 
   it("filters on the named metric column", () => {
     const r = applyHaving(rows, columns, [{ metric: "IMPRESSIONS", operation: "BETWEEN", values: [1000, 50000] }], {
       totalRowCount: 3,
     });
-    expect(r.rows.map((x) => x[0])).toEqual(["Billboard_1", "Billboard_3"]);
+    expect(r.rows.map((x) => x[0])).toEqual(["Slot_1", "Slot_3"]);
     expect(r.matched).toBe(2);
     expect(r.partial).toBeUndefined(); // the scan was complete
   });
@@ -153,9 +153,9 @@ describe("describeFilter — a stored filter in readable terms", () => {
   it("renders a dimension filter", () => {
     expect(
       describeFilter({
-        fieldFilter: { field: { dimension: "ORDER_NAME" }, operation: "NOT_CONTAINS", values: [{ stringValue: "CA#" }] },
+        fieldFilter: { field: { dimension: "ORDER_NAME" }, operation: "NOT_CONTAINS", values: [{ stringValue: "HOUSE-" }] },
       }),
-    ).toBe('ORDER_NAME NOT_CONTAINS "CA#"');
+    ).toBe('ORDER_NAME NOT_CONTAINS "HOUSE-"');
   });
 
   it("marks a metric compared against something other than its own value", () => {

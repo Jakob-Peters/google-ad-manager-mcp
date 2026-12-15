@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: book-io
+expected_outcome: |
+  One booking plan (order plus both line items) validated before anything is created, three banners uploaded and attached to the matching line items, every change shown in full, and a final table with forecast against goal.

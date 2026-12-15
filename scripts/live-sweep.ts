@@ -118,6 +118,8 @@ const cases: Case[] = [
   ["gam_teams", { limit: 2 }],
   ["gam_users", { limit: 2, include_teams: true }],
   ...["companies", "third_party", "rich_media"].map((kind): Case => ["gam_companies", { kind, limit: 2 }]),
+  // filtering by id broke silently in rev 20261210 (companyId no longer filterable) — keep it swept
+  ["gam_companies", { company_ids: [ids.company], limit: 2 }],
   ["gam_sites", { limit: 2 }],
   ["gam_child_publishers", { limit: 2 }],
   ["gam_child_publishers", { earnings_month: month, limit: 2 }],

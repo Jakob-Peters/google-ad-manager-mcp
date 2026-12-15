@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { CATALOG_DIR } from "./config.js";
 import { registerTools } from "./tools/registry.js";
 import { ALL_TOOLS } from "./tools/index.js";
+import { WRITE_TOOLS } from "./tools/write.js";
+import { writesEnabled } from "./write/config.js";
 import { SERVER_INSTRUCTIONS } from "./instructions.js";
 import { PROMPTS } from "./prompts.js";
 
@@ -14,7 +16,7 @@ import { PROMPTS } from "./prompts.js";
  */
 
 export const SERVER_NAME = "google-ad-manager-mcp";
-export const SERVER_VERSION = "0.3.0";
+export const SERVER_VERSION = "1.0.0";
 
 function catalogResource(file: string): string {
   return readFileSync(join(CATALOG_DIR, file), "utf-8");
@@ -26,7 +28,8 @@ export function createGamMcpServer(): McpServer {
     { instructions: SERVER_INSTRUCTIONS },
   );
 
-  registerTools(server, ALL_TOOLS);
+  // write tools exist only when switched on (GAM_WRITE_ENABLED=true); off, a client never sees them
+  registerTools(server, writesEnabled() ? [...ALL_TOOLS, ...WRITE_TOOLS] : ALL_TOOLS);
 
   for (const prompt of PROMPTS) {
     server.registerPrompt(

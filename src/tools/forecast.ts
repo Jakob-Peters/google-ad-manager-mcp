@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { assertAllowedNetwork, getNetworkCode, getTestNetworkCode } from "../config.js";
 import {
   getAvailabilityForecast,
   getAvailabilityForecastById,
@@ -10,6 +10,12 @@ import {
 import { networkMeta } from "../gam/network-meta.js";
 import { restGet } from "../gam/rest/client.js";
 import { defineTool } from "./registry.js";
+
+/** Test networks answer forecasts with made-up figures (delivered on line items that never ran): say so. */
+const sandbox = (networkCode: string) =>
+  networkCode === getTestNetworkCode()
+    ? { testNetwork: "This is a test network: GAM returns synthetic forecast figures here (e.g. delivered impressions on line items that never ran). Use them to check the flow, not the numbers." }
+    : {};
 
 /**
  * C1 gam_forecast_availability + C2 gam_forecast_existing_line_item.
@@ -140,6 +146,7 @@ export const forecastAvailabilityTool = defineTool({
 
     return {
       networkCode,
+      ...sandbox(networkCode),
       timeZoneId: meta.timeZoneId,
       ...(defaultsApplied.length > 0 ? { defaults_applied: defaultsApplied } : {}),
       forecast,
@@ -159,7 +166,7 @@ export const forecastExistingLineItemTool = defineTool({
     "and contending line items (on by default). " +
     "NOT the same as gam_forecast_availability (that one forecasts a hypothetical new booking).",
   inputSchema: {
-    line_item_id: z.number().int().positive().describe("The GAM line item id."),
+    line_item_id: z.union([z.number().int().positive(), z.string().regex(/^\d+$/)]).describe("The GAM line item id (number or string)."),
     include_contending_line_items: z.boolean().optional().describe("Default true."),
     include_targeting_breakdown: z.boolean().optional().describe("Per-criteria breakdown (default false)."),
     network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
@@ -176,7 +183,7 @@ export const forecastExistingLineItemTool = defineTool({
     let lineItemType: string | undefined;
     try {
       const li = (await restGet(
-        `networks/${networkCode}/lineItems/${args.line_item_id as number}`,
+        `networks/${networkCode}/lineItems/${Number(args.line_item_id)}`,
         networkCode,
       )) as { lineItemType?: string };
       lineItemType = li.lineItemType;
@@ -184,7 +191,7 @@ export const forecastExistingLineItemTool = defineTool({
       lineItemType = undefined; // never fail the forecast over a label lookup
     }
 
-    const forecast = await getAvailabilityForecastById(args.line_item_id as number, networkCode, {
+    const forecast = await getAvailabilityForecastById(Number(args.line_item_id), networkCode, {
       includeContendingLineItems: (args.include_contending_line_items as boolean | undefined) ?? true,
       includeTargetingCriteriaBreakdown: args.include_targeting_breakdown as boolean | undefined,
     });
@@ -201,6 +208,7 @@ export const forecastExistingLineItemTool = defineTool({
     }
     return {
       networkCode,
+      ...sandbox(networkCode),
       ...(lineItemType ? { lineItemType } : {}),
       forecast,
       ...(valueNotes.length > 0 ? { valueNotes } : {}),
@@ -261,6 +269,7 @@ export const forecastDeliveryTool = defineTool({
     const anyNotApplicable = annotated.some((f) => "notApplicable" in f);
     return {
       networkCode,
+      ...sandbox(networkCode),
       forecasts: annotated,
       ...(anyNotApplicable
         ? { valueNotes: ["one or more line items have no delivery goal — see notApplicable on those rows"] }

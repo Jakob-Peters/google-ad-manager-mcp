@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: undo-label
+expected_outcome: |
+  The label's changes are found in the write log and undone newest first through revert plans, each shown in full, ending with the label's final state and an honest statement of what could and could not be undone.
