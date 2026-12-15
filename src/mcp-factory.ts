@@ -5,7 +5,7 @@ import { CATALOG_DIR } from "./config.js";
 import { registerTools } from "./tools/registry.js";
 import { ALL_TOOLS } from "./tools/index.js";
 import { WRITE_TOOLS } from "./tools/write.js";
-import { writesEnabled } from "./write/config.js";
+import { confirmMode, reportMode, writesEnabled } from "./write/config.js";
 import { serverInstructions } from "./instructions.js";
 import { PROMPTS } from "./prompts.js";
 
@@ -16,7 +16,7 @@ import { PROMPTS } from "./prompts.js";
  */
 
 export const SERVER_NAME = "google-ad-manager-mcp";
-export const SERVER_VERSION = "1.0.1";
+export const SERVER_VERSION = "1.1.0";
 
 function catalogResource(file: string): string {
   return readFileSync(join(CATALOG_DIR, file), "utf-8");
@@ -25,7 +25,7 @@ function catalogResource(file: string): string {
 export function createGamMcpServer(): McpServer {
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
-    { instructions: serverInstructions(writesEnabled()) },
+    { instructions: serverInstructions(writesEnabled(), { confirm: confirmMode(), report: reportMode() }) },
   );
 
   // write tools exist only when switched on (GAM_WRITE_ENABLED=true); off, a client never sees them

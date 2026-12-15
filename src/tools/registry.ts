@@ -36,20 +36,35 @@ export function defineTool<Shape extends ZodRawShape>(tool: GamTool<Shape>): Gam
   return tool;
 }
 
-async function confirmWithUser(server: McpServer, message: string): Promise<boolean> {
+/** How long the user has to answer the confirmation dialog (the SDK's default, 60 s, is too short to read a diff). */
+const CONFIRM_TIMEOUT_MS = 5 * 60 * 1000;
+
+async function confirmWithUser(server: McpServer, message: string, signal?: AbortSignal): Promise<boolean> {
   if (!server.server.getClientCapabilities()?.elicitation) {
     throw new Error(
       "This client cannot ask you to confirm (no MCP elicitation support), so writes are refused. Use a client that supports elicitation.",
     );
   }
-  const result = await server.server.elicitInput({
-    message,
-    requestedSchema: {
-      type: "object",
-      properties: { confirm: { type: "boolean", title: "Apply these changes to Google Ad Manager?" } },
-      required: ["confirm"],
-    },
-  });
+  let result;
+  try {
+    result = await server.server.elicitInput(
+      {
+        message,
+        requestedSchema: {
+          type: "object",
+          properties: { confirm: { type: "boolean", title: "Apply these changes to Google Ad Manager?" } },
+          required: ["confirm"],
+        },
+      },
+      // the client cancelling the tool call cancels the dialog too: a late "yes" can never apply unseen
+      { timeout: CONFIRM_TIMEOUT_MS, ...(signal ? { signal } : {}) },
+    );
+  } catch (error) {
+    const why = signal?.aborted ? "the client stopped waiting" : /timed out/i.test(String(error)) ? `no answer within ${CONFIRM_TIMEOUT_MS / 60000} minutes` : String(error instanceof Error ? error.message : error);
+    throw new Error(`Not applied: the confirmation was not answered (${why}). Nothing was sent to GAM; the plan is unchanged and can be applied again until it expires.`);
+  }
+  // answered after the client gave up: refuse, so nothing changes without the chat seeing it
+  if (signal?.aborted) throw new Error("Not applied: the client stopped waiting before the confirmation came back. Nothing was sent to GAM.");
   return result.action === "accept" && result.content?.confirm === true;
 }
 
@@ -68,10 +83,10 @@ export function registerTools(server: McpServer, tools: Array<GamTool<ZodRawShap
         annotations: annotationsFor(tool),
         _meta: metaFor(tool),
       },
-      async (args: Record<string, unknown>) => {
+      async (args: Record<string, unknown>, extra?: { signal?: AbortSignal }) => {
         const startedAt = Date.now();
         try {
-          const result = await tool.handler(args ?? {}, { confirm: (message) => confirmWithUser(server, message) });
+          const result = await tool.handler(args ?? {}, { confirm: (message) => confirmWithUser(server, message, extra?.signal) });
           log.info("tool", `${tool.name} ok in ${Date.now() - startedAt}ms`);
           return { content: [{ type: "text" as const, text: toolJson(result ?? null) }] };
         } catch (error) {

@@ -6,7 +6,7 @@
 
 **An MCP server that gives Claude (or any MCP client) read access to a Google Ad Manager network.**
 
-[![Version](https://img.shields.io/badge/version-1.0.1-4f8cff?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.0-4f8cff?style=flat-square)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-34c38f?style=flat-square)](LICENSE)
 [![Mode](https://img.shields.io/badge/mode-read%20%2B%20opt--in%20write-0b1220?style=flat-square)](#safety)
 [![Tools](https://img.shields.io/badge/tools-55%20read%20%2B%205%20write-4f8cff?style=flat-square)](#tools)
@@ -27,6 +27,10 @@
 ---
 
 Reports, forecasts, pacing, delivery diagnosis, inventory, targeting, creatives, deals and change history, in plain language. **55 read-only tools**: none of them creates, changes or deletes anything in your network. **5 write tools**, off unless you switch them on, make changes the safe way: you see and confirm every one.
+
+## What's new in v1.1.0
+
+Write tools you can tune: confirm each write in a dialog or in the chat (`GAM_WRITE_CONFIRM`), choose how much the report shows (`GAM_WRITE_REPORT`), keep the write log on disk or in memory (`GAM_WRITE_LOG`); `gam-setup` asks about them. It also fixes a safety bug in 1.0.x: a confirmation answered after the client had stopped waiting could still apply the write. See the [changelog](CHANGELOG.md).
 
 ## What's new in v1.0.0
 
@@ -307,7 +311,7 @@ Tool names describe the job; descriptions carry the GAM UI's wording ("Key-value
 | Tool | What it does |
 |---|---|
 | `gam_write_plan` | Plans a change, a booking (order + line items) or a batch: sends nothing, returns the full diff, warnings and checks |
-| `gam_write_apply` | Applies a plan after the user confirms it in their client, reads the result back and reports every changed field |
+| `gam_write_apply` | Applies a plan after the user confirms it (in the client's dialog, or in the chat with `GAM_WRITE_CONFIRM=none`), reads the result back and reports the changed fields (`GAM_WRITE_REPORT`) |
 | `gam_write_revert` | Plans the undo of an applied change from the logged snapshot |
 | `gam_write_log` | The local write log (plans and changes, before/after) and the audit trail check |
 | `gam_write_assets` | The creative files plans may use: real type and pixel size of each |
@@ -365,7 +369,7 @@ Each skill has an `evals/` folder with test cases in the format `claude plugin e
 ## Safety
 
 - **Read-only by default.** The 55 read tools never create, update or delete line items, orders, creatives, ad units, targeting or any other network setting. The only things they create are report and forecast jobs: reports are hidden, API-only definitions reused across identical runs, and forecasts are computed without saving anything. For reads, the service account needs no edit permissions, only view access and permission to run reports.
-- **Writes only when switched on.** The write tools are not even registered unless `GAM_WRITE_ENABLED=true`. Then every write is planned first (nothing sent), confirmed by the user in their client, checked for drift, applied, read back and logged for undo. They write to the test network unless production is switched on separately, and production writes stay inside a sandbox the server enforces. See [docs/write-tools.md](docs/write-tools.md).
+- **Writes only when switched on.** The write tools are not even registered unless `GAM_WRITE_ENABLED=true`. Then every write is planned first (nothing sent), shown whole, confirmed by the user (in the client's dialog by default; `GAM_WRITE_CONFIRM=none` lets the agent ask in the chat instead, never on production), checked for drift, applied, read back and logged for undo. A confirmation that comes back after the client stopped waiting is refused. They write to the test network unless production is switched on separately, and production writes stay inside a sandbox the server enforces. See [docs/write-tools.md](docs/write-tools.md).
 - **One network.** Tools only address `GOOGLE_AD_MANAGER_NETWORK_CODE` (and `GAM_TEST_NETWORK_CODE` when set).
 - **Rate-limited.** Every call goes through a queue, because GAM quotas are shared across the network and with the UI.
 

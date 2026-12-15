@@ -38,12 +38,14 @@ If a report name is rejected, use the suggestion it returns (`gam_report_metadat
 
 ## 3. Ask
 
-Ask in at most four rounds of multiple-choice questions where the client supports it, each with the detected answer marked as the suggestion and the current level shown next to every number. Offer "use my own history" wherever a number is asked: a blank target is a real answer, and it is better than a number the user picked to get through the form. Skip anything step 2 answered with certainty.
+Ask in at most four rounds (five when writes are in play) of multiple-choice questions where the client supports it, each with the detected answer marked as the suggestion and the current level shown next to every number. Offer "use my own history" wherever a number is asked: a blank target is a real answer, and it is better than a number the user picked to get through the form. Skip anything step 2 answered with certainty.
 
 1. **Focus and demand**: focus (open market, direct sold, mixed); priorities (revenue and eCPM, price integrity, fill, viewability, pacing); what Price priority and Bulk line items are, when they matter.
 2. **Scope**: inventory in scope (web display, app, video, other), showing each one's revenue share; how a site maps to inventory (offer what the tree suggests).
 3. **Targets and alert levels**: viewability target or band; fill floor per unit class; eCPM and volume drop alerts; outage drop; pacing tolerance; minimum filler rate.
 4. **Reporting and exclusions**: audience (internal, management, publisher facing) and language; week start and comparison if they differ from Monday and previous period; the exclusion candidates found in step 2, plus any orders or advertisers to leave out.
+
+5. **Writes**, only if the user will make changes through the write tools (`gam_write_plan` is listed, or they say so): whether writes are on and where (off, test network, production sandbox); confirmation (`client`: they approve each write in a dialog, the default; `none`: Claude asks in the chat, test network only); what to show after a write (`full`: every changed field including GAM's defaults, the default; `planned`: only the fields asked for; `none`: just the outcome); the write log (`on`, needed for undo after a restart, or `off`); an audit trail (off, a file, or an https endpoint for a shared log). Recommend the defaults and say what each choice gives up.
 
 If the user cannot answer now (for example, "just use what you find"), fill in what was detected and what the user did say, and leave everything else blank: targets, priorities, and the Exclusions fields too. List the exclusion candidates (with ids) and the other open questions in the profile's Notes so the next setup run can finish them. An exclusion hides inventory from every later report, so it needs the user's yes; a wrongly excluded unit is much harder to notice than a missing exclusion.
 
@@ -53,6 +55,7 @@ Fill `references/profile-template.md` with the answers, leave blank anything jud
 
 - **With file access** (Claude Code and similar): write `gam-profile.md`. Ask once where: the current project folder (one profile per project) or `~/.claude/gam-profile.md` (one per user, the default). For several networks, name it `gam-profile-<network_code>.md`.
 - **Without file access** (claude.ai): print the filled profile in one code block and tell the user to paste it into their Project instructions or project knowledge, so every chat in that project applies it.
+- **Write settings** live in the server's environment, not in the profile: print the `.env` lines that match the answers (`GAM_WRITE_ENABLED`, `GAM_WRITE_CONFIRM`, `GAM_WRITE_REPORT`, `GAM_WRITE_LOG`, `GAM_WRITE_AUDIT`), say they take effect when the server restarts, and never write `.env` yourself: it holds the credentials.
 
 ## 5. Confirm
 
@@ -60,7 +63,7 @@ End with a five-line summary: focus, scope, the targets that will be applied, wh
 
 ## Rules
 
-- Read-only: setup never changes anything in GAM.
+- Read-only: setup never changes anything in GAM, and never edits the server's `.env`.
 - Never invent a target. The skills treat a number in the profile as the user's own standard, so an invented one produces alerts nobody asked for.
 - Store ids for exclusions, not names: names change, ids do not. Resolve with `gam_ad_unit_tree`, `gam_find_orders`, `gam_find_advertiser`.
 - Never put credentials or service account details in the profile; it may be pasted into shared project instructions.

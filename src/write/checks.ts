@@ -23,6 +23,9 @@ function urls(value: unknown, path: string, out: Findings): void {
     if (URL_KEYS.has(k) && typeof v === "string") {
       // every problem with a URL at once, so one fix settles it
       if (!/^https?:\/\/[^/\s]+\.[^/\s]+/i.test(v)) { out.problems.push(`${at}: "${v}" is not a web address (http(s)://domain…)`); continue; }
+      // GAM refuses reserved example domains ("Invalid URL") at apply
+      const host = v.replace(/^https?:\/\//i, "").split(/[/?#:]/)[0]!.toLowerCase();
+      if (/(^|\.)example\.(com|net|org)$|\.(example|test|invalid|localhost)$|^localhost$/.test(host)) out.problems.push(`${at}: "${v}" is a reserved example domain; GAM refuses it as a click-through`);
       if (/\s/.test(v)) out.problems.push(`${at}: "${v}" contains a space; encode it (%20) or ask for the right URL`);
       if (/^https?:\/\/.*[^=%]https?:\/\//i.test(v)) out.warnings.push(`${at}: "${v}" holds two URLs one after the other`);
       if (/^http:\/\//i.test(v)) out.warnings.push(`${at}: "${v}" is plain http, not https`);
@@ -50,6 +53,12 @@ const INT64 = 9223372036854775807n;
 /** A line item's price and goal: what is legal but almost certainly not meant. */
 export function lineItemFindings(li: Obj, label = "line item"): Findings {
   const out: Findings = { problems: [], warnings: [] };
+  // GAM refuses a goal outside 1 … 2^31-1 at apply (a forecast accepts it); NONE goals carry no units
+  const goal = li.goal as { goalType?: string; units?: unknown } | undefined;
+  if (goal?.units !== undefined && goal.goalType !== "NONE") {
+    const n = Number(goal.units);
+    if (!(Number.isInteger(n) && n >= 1 && n <= 2147483647)) out.problems.push(`${label}: goal units ${String(goal.units)} must be a whole number between 1 and 2,147,483,647`);
+  }
   const rate = li.rate as { units?: unknown; nanos?: unknown; currencyCode?: string } | undefined;
   const type = String(li.lineItemType ?? "");
   const cost = String(li.costType ?? "");

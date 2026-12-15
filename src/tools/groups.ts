@@ -120,7 +120,9 @@ const ANNOTATION_OVERRIDES: Readonly<Record<string, Partial<ToolAnnotations>>> =
   // Write tools: only apply changes GAM. Plan and revert read GAM and append to the local log.
   gam_write_plan: { readOnlyHint: true, idempotentHint: false },
   gam_write_revert: { readOnlyHint: true, idempotentHint: false },
-  gam_write_log: { readOnlyHint: true },
+  gam_write_log: { readOnlyHint: true, openWorldHint: false },
+  // lists a local folder: touches neither GAM nor anything else
+  gam_write_assets: { readOnlyHint: true, openWorldHint: false },
   gam_write_apply: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
 };
 

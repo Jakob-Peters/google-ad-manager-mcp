@@ -2,6 +2,21 @@
 
 Changes to the tools, their inputs and outputs, and their behaviour.
 
+## 1.1.0 — 2026-12-15
+
+### Added
+- **Configurable writes**: `GAM_WRITE_CONFIRM` (`client` dialog, the default, or `none`: the agent asks in chat; production always keeps the dialog), `GAM_WRITE_REPORT` (`full`, `planned` or `none` after a write; failures are always reported in full) and `GAM_WRITE_LOG=off` (plans and changes in memory, no file). `gam-setup` asks about them and prints the matching `.env` lines.
+
+### Fixed
+- **A confirmation answered after the client stopped waiting no longer applies.** In 1.0.x, a write the client had cancelled (for example on its own timeout) was still carried out if the user then clicked yes. The dialog is now cancelled with the request, and a late answer is refused. The dialog waits up to 5 minutes (the MCP default, 60 seconds, was too short to read a diff), and an unanswered dialog says plainly that nothing was sent and the plan can still be applied.
+- Undoing a booking returns a report (the order, and the line items deleted with it).
+- A failed or partial batch is reported as not applied / partially applied.
+- Plans refuse reserved example domains as click-through (GAM refuses them at apply).
+- `gam_write_assets` and `gam_write_log` are marked read-only.
+- Line item creates and updates check the goal range when planned (a negative goal was refused only at apply).
+- After a delete, the reply points to the write log for the object's last state.
+- Tool descriptions and the server instructions match the settings: the undo tool says never-served objects are deleted (not archived), the apply tool describes the report modes and the 5-minute dialog, and with `GAM_WRITE_CONFIRM=none` the instructions tell the agent to ask in the chat.
+
 ## 1.0.1 — 2026-12-15
 
 ### Fixed

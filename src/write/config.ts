@@ -15,9 +15,17 @@ import { allowedNetworkCodes, getNetworkCode, getTestNetworkCode } from "../conf
  *                                     on purpose.
  *   GAM_WRITE_SUITES=a,b            — which entity suites are switched on.
  *                                     Default: the suites verified so far.
- *   GAM_WRITE_LOG=path              — the append-only plan/change log that
+ *   GAM_WRITE_LOG=path|off          — the append-only plan/change log that
  *                                     rollback reads. Default .gam-write-log.jsonl
- *                                     in the repo root (gitignored).
+ *                                     in the repo root (gitignored). off = kept in
+ *                                     memory only: undo works until the server stops.
+ *   GAM_WRITE_CONFIRM=client|none   — client (default): every apply is confirmed
+ *                                     by the user in the client's dialog. none: no
+ *                                     dialog (the agent's own question is the only
+ *                                     check). Production always keeps the dialog.
+ *   GAM_WRITE_REPORT=full|planned|none — what an apply reports: every changed
+ *                                     field (default), only the planned ones, or
+ *                                     the verdict alone.
  *
  * Writes are refused on Vercel: the log needs a durable filesystem, and a
  * write that cannot be rolled back is not allowed.
@@ -52,6 +60,34 @@ export function enabledSuites(): string[] {
 
 export function writeLogPath(): string {
   return env("GAM_WRITE_LOG") ?? join(process.cwd(), ".gam-write-log.jsonl");
+}
+
+/** GAM_WRITE_LOG=off: plans and changes live in memory only (undo until the server stops). */
+export function writeLogOff(): boolean {
+  return env("GAM_WRITE_LOG")?.toLowerCase() === "off";
+}
+
+export type ConfirmMode = "client" | "none";
+export function confirmMode(): ConfirmMode {
+  const v = env("GAM_WRITE_CONFIRM")?.toLowerCase();
+  if (v && v !== "client" && v !== "none") throw new Error(`GAM_WRITE_CONFIRM must be client or none, not "${v}".`);
+  return (v as ConfirmMode | undefined) ?? "client";
+}
+
+export type ReportMode = "full" | "planned" | "none";
+export function reportMode(): ReportMode {
+  const v = env("GAM_WRITE_REPORT")?.toLowerCase();
+  if (v && !["full", "planned", "none"].includes(v)) throw new Error(`GAM_WRITE_REPORT must be full, planned or none, not "${v}".`);
+  return (v as ReportMode | undefined) ?? "full";
+}
+
+/** The production network: writes there always keep the user's confirmation dialog. */
+export function isProductionNetwork(networkCode: string): boolean {
+  try {
+    return networkCode === getNetworkCode();
+  } catch {
+    return false;
+  }
 }
 
 /** Throws unless a write to this network is allowed right now. */

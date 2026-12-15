@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { defaultWriteNetwork, enabledSuites, writeNetworks } from "../write/config.js";
+import { confirmMode, defaultWriteNetwork, enabledSuites, isProductionNetwork, reportMode, writeLogOff, writeNetworks } from "../write/config.js";
+import { changeReport, type FieldChange } from "../write/diff.js";
+import { find, type LogRecord } from "../write/store.js";
 import { verifyAuditFile } from "../write/audit.js";
 import { listAssets } from "../write/assets.js";
 import { apply, plan, planBatch, planRevert, recent, summarize, type Plan } from "../write/engine.js";
@@ -42,7 +44,9 @@ function shape(p: Plan) {
       "Show the user the whole diff (every field, before and after, never shortened)" +
       (p.warnings?.length ? " and every warning; resolve each warning with the user (or say plainly why it is meant) before applying" : "") +
       ", then call gam_write_apply with this planId. " +
-      "The user confirms in their client; nothing is sent before that.",
+      (confirmMode() === "none" && !isProductionNetwork(p.networkCode)
+        ? "No confirmation dialog is configured (GAM_WRITE_CONFIRM=none): ask the user in the chat and apply only after a clear yes to this plan."
+        : "The user confirms in their client; nothing is sent before that."),
   };
 }
 
@@ -59,7 +63,8 @@ export const writePlanTool = defineTool({
     "line items activate, reserve/release (inventory), pause/resume, archive/unarchive, delete; creatives, attachments, teams, labels, key-values activate/deactivate. Removing something that never served deletes it; " +
     "anything with delivery is archived (or deactivated) with an ' (archived)' suffix instead. BOOKINGS: entity 'booking' plans an order " +
     "and its line items as one unit and validates all of it first (order name free, every line item checked by GAM through a forecast) " +
-    "— a bad booking creates nothing. Field names are the " +
+    "— a bad booking creates nothing; options.dry_run runs those checks without planning. BATCHES: entity 'batch' plans several writes for one confirmation. " +
+    "Plans carry `warnings` (a forecast short of the goal, a free guaranteed line item, a likely duplicate creative…): settle them with the user before applying. Field names are the " +
     "REST names (displayName, notes, targeting, goal…); output-only and immutable fields are rejected before anything runs. " +
     `Only networks in GAM_WRITE_NETWORKS (${writeNetworks().join(", ") || "none"}) can be written.`,
   inputSchema: {
@@ -114,27 +119,44 @@ export const writeApplyTool = defineTool({
   name: "gam_write_apply",
   description:
     "MODE: WRITE, step 2 of 2 — CHANGES GOOGLE AD MANAGER. Executes a plan from gam_write_plan: the user confirms the " +
-    "diff in their client (MCP elicitation; refused on clients that cannot ask), the object is re-read and the write is " +
+    "diff in their client (MCP elicitation; refused on clients that cannot ask, unless GAM_WRITE_CONFIRM=none, which never applies to production), the object is re-read and the write is " +
     "refused if it changed since the plan, only the planned fields are sent, and the result is read back and compared " +
-    "with the plan. Returns `report`: a table of EVERY field that changed, before and after, including what GAM set by " +
-    "itself. Show that table to the user whole, every time, never a summary. Also returns the verification and a changeId " +
+    "with the plan. The dialog waits up to 5 minutes; an answer that comes after the client stopped waiting is refused. " +
+    "Returns `report`: by default a table of EVERY field that changed, before and after, including what GAM set by itself " +
+    "(GAM_WRITE_REPORT=planned shows only the planned fields, none only the outcome; failed, partial and unverified writes " +
+    "are always reported in full). Show what it returns whole, never a summary. Also returns the verification and a changeId " +
     "for gam_write_revert. Plans expire after 15 minutes and apply once.",
   inputSchema: {
     plan_id: z.string().describe("The planId from gam_write_plan."),
   },
   handler: async (args, ctx) => {
-    const change = await apply(args.plan_id as string, ctx.confirm);
+    // GAM_WRITE_CONFIRM=none skips the client's dialog, never on production
+    const planned = find("plan", args.plan_id as string) as (LogRecord & { networkCode?: string }) | undefined;
+    const noDialog = confirmMode() === "none" && planned !== undefined && !isProductionNetwork(String(planned.networkCode));
+    const change = await apply(args.plan_id as string, noDialog ? async () => true : ctx.confirm);
     const v = change.verification as { matched: boolean };
+    const mode = reportMode();
+    // a write that failed, partly applied or could not be checked is always reported in full
+    const clean = v.matched && !change.status;
+    const report = !clean || mode === "full" ? change.report : mode === "planned" ? plannedReport(change) : undefined;
+    const { before, after, changes, diff, report: _full, ...rest } = change;
     return {
       changeId: change.id,
       verified: v.matched,
-      report: change.report,
-      ...change,
+      ...(report !== undefined ? { report } : {}),
+      ...rest,
+      ...(!clean || mode === "full" ? { before, after, changes, diff } : { reportMode: mode }),
+      ...(noDialog ? { confirmation: "none (GAM_WRITE_CONFIRM=none): applied without a client dialog" } : {}),
+      ...(writeLogOff() ? { writeLog: "off (GAM_WRITE_LOG=off): this change can be undone only until the server stops" } : {}),
       next:
-        `${SHOW_ALL} ` +
-        (v.matched
+        (!clean || mode === "full" ? `${SHOW_ALL} ` : mode === "planned" ? "Show the user `report` (the planned fields, before and after) in full. " : "Report the outcome in one line with the changeId (GAM_WRITE_REPORT=none). ") +
+        (change.status === "failed"
+          ? "NOT APPLIED: the first write was refused, so nothing changed (see report). Fix it and plan again."
+          : change.status === "partial"
+            ? "PARTIALLY APPLIED: the writes before the refused one went through (see report); undo them one by one with gam_write_revert, newest first, or fix the rest and plan it."
+            : v.matched
           ? change.operation === "delete"
-            ? "Deleted and verified gone. A delete cannot be undone; its last state is in `before`."
+            ? "Deleted and verified gone. A delete cannot be undone; its last state is in the write log (gam_write_log, this changeId)."
             : "Applied and verified. To undo, call gam_write_revert with this changeId."
           : change.status === "unverified"
             ? "Applied but NOT verified: the read-back failed. Say so, and check the object in GAM."
@@ -143,12 +165,31 @@ export const writeApplyTool = defineTool({
   },
 });
 
+/** GAM_WRITE_REPORT=planned: only the fields the plan set, per object. */
+function plannedReport(change: LogRecord): string | undefined {
+  if (change.entity === "batch") {
+    return ((change.members as string[] | undefined) ?? [])
+      .map((id, i) => {
+        const m = find("change", id);
+        return m ? `[${i}] ${plannedReport(m) ?? ""}` : `[${i}] ${id}`;
+      })
+      .join("\n\n");
+  }
+  const changes = change.changes as Array<FieldChange & { planned?: boolean }> | Array<{ name: string; changes: Array<FieldChange & { planned?: boolean }> }> | undefined;
+  if (!Array.isArray(changes)) return change.report as string | undefined;
+  const objects = changes.length && "name" in changes[0]! && "changes" in changes[0]!
+    ? (changes as Array<{ name: string; changes: Array<FieldChange & { planned?: boolean }> }>)
+    : [{ name: String(change.resourceName ?? ""), changes: changes as Array<FieldChange & { planned?: boolean }> }];
+  return objects.map((o) => changeReport(o.name, o.changes.filter((c) => c.planned !== false))).join("\n\n");
+}
+
 export const writeRevertTool = defineTool({
   name: "gam_write_revert",
   description:
     "MODE: WRITE, plans only — sends nothing. Builds the plan that undoes an applied change, from the 'before' snapshot " +
     "in the write log: an update is set back field by field, pause ↔ resume, archive ↔ unarchive, activate ↔ deactivate, " +
-    "and a create is undone by archiving (or deactivating) with an ' (archived)' suffix, since GAM cannot delete it. " +
+    "and a create is deleted when it never served (a booking: its line items, then the order), otherwise archived or " +
+    "deactivated with an ' (archived)' suffix; a delete cannot be undone. A batch is undone one write at a time, newest first. " +
     "Apply the returned plan with gam_write_apply like any other.",
   inputSchema: {
     change_id: z.string().describe("The changeId from gam_write_apply or gam_write_log."),
@@ -160,7 +201,7 @@ export const writeLogTool = defineTool({
   name: "gam_write_log",
   description:
     "MODE: read-only (local log). The write log: every plan and every applied change, newest first, with before/after " +
-    "snapshots and verification. Use it to find a changeId to revert, or to audit what this server wrote. GAM's own " +
+    "snapshots and verification (with GAM_WRITE_LOG=off it lives in memory and is gone when the server stops). Use it to find a changeId to revert, or to audit what this server wrote. GAM's own " +
     "record of the same changes is gam_change_history. verify_audit: checks the hash chain of the audit file " +
     "(GAM_WRITE_AUDIT=file:…) and says where a line was edited, removed or inserted.",
   inputSchema: {

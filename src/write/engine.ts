@@ -309,7 +309,7 @@ export async function plan(input: PlanInput): Promise<Plan> {
   if (input.operation === "create" || input.operation === "update") {
     const subject = input.operation === "update" ? pick(draft, Object.keys(fields)) : fields;
     const f = entity.key === "creative" ? creativeFindings(input.operation === "update" ? { size: draft.size, ...subject } : subject)
-      : entity.key === "line_item" ? lineItemFindings(input.operation === "update" ? { lineItemType: draft.lineItemType, costType: draft.costType, ...subject } : subject)
+      : entity.key === "line_item" ? lineItemFindings(input.operation === "update" ? { lineItemType: draft.lineItemType, costType: draft.costType, ...subject, ...(subject.goal ? { goal: draft.goal } : {}) } : subject)
       : undefined;
     if (f) { findings.problems.push(...f.problems); findings.warnings.push(...f.warnings); }
   }
@@ -396,6 +396,10 @@ async function applyPlan(planId: string, confirm: Confirm): Promise<LogRecord> {
     const deleted: LogRecord = {
       kind: "change", id: newId("chg"), at: new Date().toISOString(), planId, entity: "booking", operation: "delete",
       networkCode: p.networkCode, resourceName: p.resourceName ?? null, before: null, after: null, diff: [],
+      report: [
+        `${String(p.resourceName)}: ${gone ? "DELETED (reads 404 now)" : "delete sent, but it still reads back"}`,
+        ...p.diff.filter((d) => d.field.startsWith("lineItems")).map((d) => `${String(d.before)}: deleted with the order`),
+      ].join("\n"),
       verification: { matched: gone, mismatches: gone ? [] : [{ field: "(order)", before: "deleted", after: "still there" }], unexpected: [] },
       ...(p.revertOf ? { revertOf: p.revertOf } : {}),
     };

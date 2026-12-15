@@ -44,6 +44,13 @@ revenue_lens:          # all | exclude_house | custom (describe below)
 audience:              # internal | management | publisher_facing
 language:              # e.g. English
 
+## Writes (only when the write tools are used)
+writes:                # off | test_network | production_sandbox
+confirm:               # client | none   -> GAM_WRITE_CONFIRM (production always keeps the dialog)
+report:                # full | planned | none   -> GAM_WRITE_REPORT
+write_log:             # on | off   -> GAM_WRITE_LOG=off keeps undo only until the server stops
+audit_trail:           # off | file | https   -> GAM_WRITE_AUDIT
+
 ## Exclusions
 ad_unit_ids:           # comma-separated ids to leave out (test units, deprecated sites)
 order_ids:

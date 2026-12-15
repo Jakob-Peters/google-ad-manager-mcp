@@ -1,5 +1,5 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import { writeLogPath } from "./config.js";
+import { writeLogOff, writeLogPath } from "./config.js";
 
 /**
  * Append-only JSONL log of every plan and every applied change. Rollback reads
@@ -14,11 +14,19 @@ export interface LogRecord {
   [key: string]: unknown;
 }
 
+/** GAM_WRITE_LOG=off: the log lives here, for this process only. */
+const memory: LogRecord[] = [];
+
 export function append(record: LogRecord): void {
+  if (writeLogOff()) {
+    memory.push(JSON.parse(JSON.stringify(record)) as LogRecord);
+    return;
+  }
   appendFileSync(writeLogPath(), JSON.stringify(record) + "\n", { encoding: "utf-8", mode: 0o600 });
 }
 
 export function readAll(): LogRecord[] {
+  if (writeLogOff()) return [...memory];
   const path = writeLogPath();
   if (!existsSync(path)) return [];
   return readFileSync(path, "utf-8")

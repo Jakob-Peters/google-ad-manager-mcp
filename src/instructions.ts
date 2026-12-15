@@ -57,6 +57,14 @@ FEEDBACK: if these tools fight you — a filter you expected and could not find,
 export const WRITE_INSTRUCTIONS_HEAD = `Google Ad Manager. The gam_* read tools read live GAM data and change nothing. The gam_write_* tools CHANGE the network, always in two steps: gam_write_plan (sends nothing, returns a diff and warnings) → show the user the whole diff → gam_write_apply (the user confirms in their client, then the change is applied and read back) → show the whole report. Never apply a plan the user has not seen; never route around a refused plan or a refused confirmation. gam_write_revert plans the undo of any applied change.
 `;
 
-export function serverInstructions(writes: boolean): string {
-  return writes ? SERVER_INSTRUCTIONS.replace(/^.*\n/, WRITE_INSTRUCTIONS_HEAD) : SERVER_INSTRUCTIONS;
+export function serverInstructions(writes: boolean, opts: { confirm?: "client" | "none"; report?: "full" | "planned" | "none" } = {}): string {
+  if (!writes) return SERVER_INSTRUCTIONS;
+  let head = WRITE_INSTRUCTIONS_HEAD;
+  if (opts.confirm === "none") {
+    head = head.replace("the user confirms in their client", "no dialog is configured: ask the user in the chat and apply only after a clear yes (production still uses the dialog)");
+  }
+  if (opts.report && opts.report !== "full") {
+    head = head.replace("show the whole report", opts.report === "planned" ? "show the report of the planned fields whole" : "report the outcome and change id");
+  }
+  return SERVER_INSTRUCTIONS.replace(/^.*\n/, head);
 }

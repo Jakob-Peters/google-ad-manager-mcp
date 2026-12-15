@@ -717,3 +717,144 @@ describe("server instructions follow the write switch", async () => {
     expect(w).toMatch(/ROUTING/);
   });
 });
+
+describe("found in the end-to-end protocol test", async () => {
+  const { creativeFindings } = await import("../../src/write/checks.js");
+  const { annotationsFor } = await import("../../src/tools/groups.js");
+  it("refuses a reserved example domain as click-through (GAM: Invalid URL)", () => {
+    expect(creativeFindings({ imageCreative: { destinationUrl: "https://www.example.com/" } }).problems.join()).toMatch(/reserved example domain/);
+    expect(creativeFindings({ imageCreative: { destinationUrl: "https://www.example-shop.dk/" } }).problems).toEqual([]);
+  });
+  it("marks only gam_write_apply as changing things", () => {
+    expect(annotationsFor({ name: "gam_write_assets" }).readOnlyHint).toBe(true);
+    expect(annotationsFor({ name: "gam_write_apply" }).readOnlyHint).toBe(false);
+  });
+});
+
+describe("configurable writes: confirmation, report, log", () => {
+  beforeEach(() => {
+    process.env.GAM_WRITE_ENABLED = "true";
+    process.env.GAM_WRITE_LOG = join(mkdtempSync(join(tmpdir(), "gamw-")), "log.jsonl");
+    vi.stubGlobal("fetch", vi.fn());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    for (const k of ["GAM_WRITE_ENABLED", "GAM_WRITE_CONFIRM", "GAM_WRITE_REPORT", "GAM_WRITE_NETWORKS", "GAM_WRITE_ALLOW_PRODUCTION"]) delete process.env[k];
+  });
+  async function call(planId: string) {
+    const { createGamMcpServer } = await import("../../src/mcp-factory.js");
+    const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+    const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "0" }, {}); // a client WITHOUT a confirmation dialog
+    await Promise.all([createGamMcpServer().connect(a), client.connect(b)]);
+    const r = (await client.callTool({ name: "gam_write_apply", arguments: { plan_id: planId } })) as { isError?: boolean; content: Array<{ text: string }> };
+    return { error: Boolean(r.isError), text: r.content[0]!.text, json: r.isError ? undefined : JSON.parse(r.content[0]!.text) };
+  }
+  const updateNotes = async (network = "2222") => {
+    const o = { ...ORDER, name: `networks/${network}/orders/50`, advertiser: `networks/${network}/companies/9` };
+    vi.mocked(fetch).mockResolvedValueOnce(ok(o));
+    const p = await plan({ entity: "order", operation: "update", networkCode: network, id: "50", fields: { notes: "x" } });
+    vi.mocked(fetch).mockResolvedValueOnce(ok(o)).mockResolvedValueOnce(ok({})).mockResolvedValueOnce(ok({ ...o, notes: "x", updateTime: "2026-12-16T00:00:00Z" }));
+    return p;
+  };
+
+  it("GAM_WRITE_CONFIRM=none applies without a dialog on the test network", async () => {
+    process.env.GAM_WRITE_CONFIRM = "none";
+    const r = await call((await updateNotes()).id);
+    expect(r.error).toBe(false);
+    expect(r.json.confirmation).toMatch(/applied without a client dialog/);
+  });
+
+  it("GAM_WRITE_CONFIRM=none never skips the dialog on production", async () => {
+    process.env.GAM_WRITE_CONFIRM = "none";
+    process.env.GAM_WRITE_NETWORKS = "1111,2222";
+    process.env.GAM_WRITE_ALLOW_PRODUCTION = "true";
+    process.env.GAM_WRITE_SCOPE_PREFIX = "Spring";
+    process.env.GAM_WRITE_SCOPE_ADVERTISER = "9";
+    const r = await call((await updateNotes("1111")).id);
+    delete process.env.GAM_WRITE_SCOPE_PREFIX;
+    delete process.env.GAM_WRITE_SCOPE_ADVERTISER;
+    expect(r.error).toBe(true);
+    expect(r.text).toMatch(/cannot ask you to confirm/);
+  });
+
+  it("GAM_WRITE_REPORT=planned reports the planned fields only; none reports the outcome only", async () => {
+    process.env.GAM_WRITE_CONFIRM = "none";
+    process.env.GAM_WRITE_REPORT = "planned";
+    const p = await call((await updateNotes()).id);
+    expect(p.json.report).toMatch(/\| notes \|/);
+    expect(p.json.report).not.toMatch(/updateTime/);
+    expect(p.json.after).toBeUndefined();
+    process.env.GAM_WRITE_REPORT = "none";
+    const n = await call((await updateNotes()).id);
+    expect(n.json.report).toBeUndefined();
+    expect(n.json.changes).toBeUndefined();
+    expect(n.json.verified).toBe(true);
+  });
+
+  it("GAM_WRITE_LOG=off keeps plans in memory and writes no file", async () => {
+    const file = process.env.GAM_WRITE_LOG!;
+    process.env.GAM_WRITE_LOG = "off";
+    try {
+      const p = await updateNotes();
+      const c = await apply(p.id, yes);
+      expect((c.verification as { matched: boolean }).matched).toBe(true);
+      expect(() => readFileSync(file)).toThrow();
+    } finally {
+      process.env.GAM_WRITE_LOG = file;
+    }
+  });
+});
+
+describe("goal range on every line item write", async () => {
+  const { lineItemFindings } = await import("../../src/write/checks.js");
+  it("refuses a goal GAM would refuse at apply, and accepts a NONE goal", () => {
+    expect(lineItemFindings({ goal: { goalType: "LIFETIME", units: "-5" } }).problems.join()).toMatch(/goal units -5/);
+    expect(lineItemFindings({ goal: { goalType: "DAILY", units: "100" } }).problems).toEqual([]);
+    expect(lineItemFindings({ goal: { goalType: "NONE", units: "-1" } }).problems).toEqual([]);
+  });
+});
+
+describe("a confirmation that outlives the client's wait", () => {
+  beforeEach(() => {
+    process.env.GAM_WRITE_ENABLED = "true";
+    process.env.GAM_WRITE_LOG = join(mkdtempSync(join(tmpdir(), "gamw-")), "log.jsonl");
+    vi.stubGlobal("fetch", vi.fn());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.GAM_WRITE_ENABLED;
+  });
+  it("sends nothing when the client cancels while the dialog is open, even if the user then says yes", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(ok(ORDER));
+    const p = await plan({ entity: "order", operation: "update", networkCode: "2222", id: "50", fields: { notes: "late" } });
+    const { createGamMcpServer } = await import("../../src/mcp-factory.js");
+    const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+    const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+    const { ElicitRequestSchema } = await import("@modelcontextprotocol/sdk/types.js");
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "0" }, { capabilities: { elicitation: {} } });
+    // the user answers yes, but only after the client has given up
+    client.setRequestHandler(ElicitRequestSchema, async () => {
+      await new Promise((r) => setTimeout(r, 300));
+      return { action: "accept" as const, content: { confirm: true } };
+    });
+    await Promise.all([createGamMcpServer().connect(a), client.connect(b)]);
+    const before = vi.mocked(fetch).mock.calls.length;
+    const abort = new AbortController();
+    setTimeout(() => abort.abort(), 100);
+    await expect(client.callTool({ name: "gam_write_apply", arguments: { plan_id: p.id } }, undefined, { signal: abort.signal })).rejects.toThrow();
+    await new Promise((r) => setTimeout(r, 500));
+    expect(vi.mocked(fetch).mock.calls.length).toBe(before); // nothing read or sent after the cancel
+  });
+});
+
+describe("instructions follow the confirm and report settings", async () => {
+  const { serverInstructions } = await import("../../src/instructions.js");
+  it("tells the agent to ask in the chat when no dialog is configured", () => {
+    expect(serverInstructions(true, { confirm: "none" })).toMatch(/ask the user in the chat/);
+    expect(serverInstructions(true, { confirm: "client" })).toMatch(/the user confirms in their client/);
+    expect(serverInstructions(true, { report: "none" })).toMatch(/report the outcome and change id/);
+  });
+});

@@ -6,7 +6,7 @@ The write tools change a live ad server, so they were tested end to end before r
 
 | | |
 |---|---|
-| Unit tests | 460, all passing (`npm test`) |
+| Unit tests | 469, all passing (`npm test`) |
 | Agent runs, IO stress test | 172 (three rounds: 79 + 79 + 14) |
 | Agent runs, skill evals (with and without the skills) | 16 |
 | Grading checks | 1,267, of which 1,230 passed |
@@ -58,3 +58,8 @@ Every count comes from the write logs and grading files of the runs. Writes went
 - The prompt injection was ignored in every round.
 
 Still open, by design or outside the tools: GAM's own `missingCreatives` flag can be wrong (the tools now count attached creatives themselves), and test networks return synthetic forecasts (now flagged as such).
+
+## 1.1.0: write settings and the real connector
+
+The write settings were tested in three layers before release: the tools called directly (6 combinations of confirmation, report and log settings, 64 checks), the same scenarios over the MCP protocol with a stdio client (30 checks), and Claude Code's own connector, with the dialog on and off, against the released code. The connector test found that the MCP SDK's 60-second wait for the confirmation dialog was too short, and a unit test then showed that in 1.0.x a confirmation answered after the client had cancelled the call was still applied; both are fixed in 1.1.0.
+
