@@ -10,10 +10,9 @@ import { defineRestListTool } from "./rest-list.js";
  * Signals → publisher-provided signals), plus gam_suggested_ad_units.
  */
 
-interface RestRole { name?: string; roleId?: string; displayName?: string; description?: string; builtIn?: boolean; status?: string }
+interface RestRole { name?: string; displayName?: string; description?: string; builtIn?: boolean; status?: string }
 interface RestCustomField {
   name?: string;
-  customFieldId?: string;
   displayName?: string;
   description?: string;
   entityType?: string;
@@ -24,16 +23,11 @@ interface RestCustomField {
 }
 interface RestEntitySignalsMapping {
   name?: string;
-  entitySignalsMappingId?: string;
-  // current fields are resource names; the *Id ones are deprecated fallbacks
+  // resource names (the *Id fields were removed in rev 20261210)
   taxonomyCategories?: string[];
   contentBundle?: string;
   customTargetingValue?: string;
   audienceSegment?: string;
-  taxonomyCategoryIds?: string[];
-  contentBundleId?: string;
-  customTargetingValueId?: string;
-  audienceSegmentId?: string;
 }
 interface RestViewabilityProvider {
   name?: string;
@@ -97,10 +91,10 @@ export const adminConfigTool = defineRestListTool<AdminRaw, Record<string, unkno
     const id = idFromResourceName(raw.name);
     switch (kind) {
       case "roles":
-        return { id: raw.roleId ?? id, name: raw.displayName, description: raw.description || undefined, builtIn: raw.builtIn ?? false, status: raw.status };
+        return { id, name: raw.displayName, description: raw.description || undefined, builtIn: raw.builtIn ?? false, status: raw.status };
       case "custom_fields":
         return {
-          id: raw.customFieldId ?? id,
+          id,
           name: raw.displayName,
           description: raw.description || undefined,
           entityType: raw.entityType,
@@ -110,13 +104,13 @@ export const adminConfigTool = defineRestListTool<AdminRaw, Record<string, unkno
           options: (raw.options ?? []).map((o) => ({ id: o.customFieldOptionId, name: o.displayName })),
         };
       case "signal_mappings": {
-        const ref = (current?: string, legacy?: string) => (current ? idFromResourceName(current) : legacy);
-        const contentBundleId = ref(raw.contentBundle, raw.contentBundleId);
-        const customTargetingValueId = ref(raw.customTargetingValue, raw.customTargetingValueId);
-        const audienceSegmentId = ref(raw.audienceSegment, raw.audienceSegmentId);
+        const ref = (current?: string) => (current ? idFromResourceName(current) : undefined);
+        const contentBundleId = ref(raw.contentBundle);
+        const customTargetingValueId = ref(raw.customTargetingValue);
+        const audienceSegmentId = ref(raw.audienceSegment);
         return {
           id,
-          taxonomyCategoryIds: raw.taxonomyCategories?.map(idFromResourceName) ?? raw.taxonomyCategoryIds ?? [],
+          taxonomyCategoryIds: raw.taxonomyCategories?.map(idFromResourceName) ?? [],
           // exactly one of these identifies the mapped entity
           ...(contentBundleId ? { contentBundleId } : {}),
           ...(customTargetingValueId ? { customTargetingValueId } : {}),

@@ -15,8 +15,8 @@ function jsonResponse(body: unknown): Response {
 const AD_UNIT = {
   name: "networks/1111/adUnits/42",
   adUnitId: "42",
-  displayName: "billboard_1",
-  adUnitCode: "billboard_1",
+  displayName: "leaderboard_1",
+  adUnitCode: "leaderboard_1",
   status: "ACTIVE",
   parentAdUnit: "networks/1111/adUnits/9",
   parentPath: [
@@ -51,8 +51,8 @@ describe("gam_get_ad_unit", () => {
     const result = (await getAdUnitTool.handler({ ad_unit_id: "42" })) as Record<string, unknown>;
     expect(result).toMatchObject({
       id: "42",
-      code: "billboard_1",
-      path: "root > site.example > billboard_1",
+      code: "leaderboard_1",
+      path: "root > site.example > leaderboard_1",
       explicitlyTargeted: true,
       teamIds: ["5"],
     });

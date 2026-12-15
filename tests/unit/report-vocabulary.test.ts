@@ -17,8 +17,8 @@ describe("vocabulary parsing — compatibility out of prose", () => {
 
   it("leaves reportTypes undefined when GAM declares none, rather than guessing", () => {
     const dims = loadVocabulary("dimensions");
-    // rev 20261203: LANDING_PAGE_DOMAIN gained a declaration; its deprecated predecessor lost one
-    const undeclared = dims.find((e) => e.name === "ADVERTISER_DOMAIN_NAME")!;
+    // rev 20261210: KEY_VALUES_SET is the one dimension GAM ships with an empty compatibility list
+    const undeclared = dims.find((e) => e.name === "KEY_VALUES_SET")!;
     expect(undeclared.reportTypes).toBeUndefined();
   });
 
@@ -138,10 +138,10 @@ describe("templated dimension families", () => {
   it("no dimension is invisible in every scope — hiding is what caused this", () => {
     const dims = loadVocabulary("dimensions");
     const invisible = dims.filter((e) => !e.reportTypes || e.reportTypes.length === 0);
-    // Two remain undeclared upstream. KEY_VALUES_SET is the important one:
+    // One remains undeclared upstream (rev 20261210 removed ADVERTISER_DOMAIN_NAME). KEY_VALUES_SET:
     // GAM's own description says it corresponds to "Key-values" in the UI and
     // then leaves the compatibility list EMPTY. Neither is hidden — scoped
     // lists now INCLUDE undeclared entries with a flag.
-    expect(invisible.map((e) => e.name).sort()).toEqual(["ADVERTISER_DOMAIN_NAME", "KEY_VALUES_SET"]);
+    expect(invisible.map((e) => e.name).sort()).toEqual(["KEY_VALUES_SET"]);
   });
 });

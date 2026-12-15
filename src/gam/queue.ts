@@ -21,12 +21,23 @@ function isRetryable(message: string): boolean {
   return RETRYABLE_KEYWORDS.test(message) || RETRYABLE_STATUS.test(message);
 }
 
+// A write may have landed when the answer was a timeout or a 5xx: sending it
+// again can create a duplicate. Writes retry only when GAM certainly refused
+// the request before doing anything (quota).
+const REFUSED_UNPROCESSED = /RESOURCE_EXHAUSTED|EXCEEDED_QUOTA|(^\s*|HTTP )429\b/;
+
+/** Did this failed request possibly change something? (timeouts, 5xx) */
+export function outcomeUnknown(message: string): boolean {
+  return isRetryable(message) && !REFUSED_UNPROCESSED.test(message);
+}
+
 interface QueuedTask<T> {
   run: () => Promise<T>;
   resolve: (value: T) => void;
   reject: (reason: unknown) => void;
   attempts: number;
   label: string;
+  write: boolean;
 }
 
 export class RequestQueue {
@@ -40,7 +51,7 @@ export class RequestQueue {
     private readonly maxRetries = 3,
   ) {}
 
-  add<T>(run: () => Promise<T>, label = "request"): Promise<T> {
+  add<T>(run: () => Promise<T>, label = "request", write = false): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       this.queue.push({
         run: run as () => Promise<unknown>,
@@ -48,6 +59,7 @@ export class RequestQueue {
         reject,
         attempts: 0,
         label,
+        write,
       });
       void this.process();
     });
@@ -73,7 +85,8 @@ export class RequestQueue {
         } catch (error) {
           task.attempts += 1;
           const message = error instanceof Error ? error.message : String(error);
-          if (task.attempts <= this.maxRetries && isRetryable(message)) {
+          const retryable = task.write ? REFUSED_UNPROCESSED.test(message) : isRetryable(message);
+          if (task.attempts <= this.maxRetries && retryable) {
             const backoff = Math.min(1000 * 2 ** (task.attempts - 1), 30_000);
             log.warn(
               `queue:${this.name}`,

@@ -6,7 +6,7 @@
 service-account*.json
 
 # build & deps
-node_modules/
+node_modules
 dist/
 *.tsbuildinfo
 
@@ -18,3 +18,4 @@ dist/
 
 # Vercel
 .vercel
+.gam-write-log.jsonl

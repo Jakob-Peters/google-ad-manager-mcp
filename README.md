@@ -6,7 +6,7 @@
 
 **An MCP server that gives Claude (or any MCP client) read access to a Google Ad Manager network.**
 
-[![Version](https://img.shields.io/badge/version-0.3.0-4f8cff?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.0.0-4f8cff?style=flat-square)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-34c38f?style=flat-square)](LICENSE)
 [![Read-only](https://img.shields.io/badge/mode-read--only-0b1220?style=flat-square)](#safety)
 [![Tools](https://img.shields.io/badge/tools-55-4f8cff?style=flat-square)](#tools)
@@ -26,40 +26,42 @@
 
 ---
 
-Reports, forecasts, pacing, delivery diagnosis, inventory, targeting, creatives, deals and change history, in plain language. **55 read-only tools**: none of them creates, changes or deletes anything in your network.
+Reports, forecasts, pacing, delivery diagnosis, inventory, targeting, creatives, deals and change history, in plain language. **55 read-only tools**: none of them creates, changes or deletes anything in your network. **5 write tools**, off unless you switch them on, make changes the safe way: you see and confirm every one.
 
-## What's new in v0.3.0
+## What's new in v1.0.0
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
-**Agent Skills**<br>
-Eight skills in [`skills/`](skills) turn the tools into finished workflows: domain audit, ad unit review, status report, breakage and drift check, pricing and demand review, delivery troubleshooting, availability forecast, and setup. See [Skills](#skills).
+**Write tools, off by default**<br>
+Book campaigns, change line items, upload creatives, manage inventory, key-values, floors and more through the full REST API. Every write is plan → you confirm → apply → read back, shows every field that changed, and can be undone. Writes go to a test network unless you switch production on. See [docs/write-tools.md](docs/write-tools.md).
 
 </td>
 <td width="50%" valign="top">
 
-**Your profile, your thresholds**<br>
-`gam-setup` reads your network first, asks a few pre-filled questions (focus, inventory in scope, targets, exclusions) and saves a `gam-profile.md`. Every skill then judges with your numbers instead of generic ones.
+**Checks before you confirm**<br>
+Plans refuse what GAM would refuse at apply (wrong image size, bad click-through, unknown fields, impossible prices) and warn about what is legal but unlikely: a forecast short of the goal, a free guaranteed line item, a likely duplicate creative. Batches and booking dry runs keep it to one confirmation.
 
 </td>
 </tr>
 <tr>
 <td valign="top">
 
-**Shared analysis rules**<br>
-The server instructions now carry the rules every client gets: Total vs ad-server metrics, ratios from summed parts, web/app/video kept apart, fill compared within a unit class, line item type readings, changes checked before faults.
+**Booking skills**<br>
+`gam-booking`, `gam-campaign-changes` and `gam-write-change` turn an IO into a booking the safe way: read the IO for contradictions, ask before guessing, book as a draft, report every change, approve only when asked.
 
 </td>
 <td valign="top">
 
-**Tested against a live network**<br>
-Every skill ships test cases (`evals/`) and was run with and without its final revision on a large production network. The runs fixed real failure modes: truncated listings, unattributed `SITE` data, report fields that cannot be combined.
+**Tested on real IOs**<br>
+172 agent runs on real and deliberately broken insertion orders, 685 writes on a test network, graded against 1,267 checks. What was run and what it found: [docs/testing.md](docs/testing.md). Known limitations are in the [changelog](CHANGELOG.md).
 
 </td>
 </tr>
 </table>
+
+Earlier: v0.3.0 added Agent Skills, a network profile (`gam-setup`) and shared analysis rules; see the [changelog](CHANGELOG.md).
 
 Earlier releases: see the [changelog](CHANGELOG.md).
 
@@ -312,7 +314,7 @@ The server also ships MCP prompts (set up a profile, diagnose delivery, yesterda
 
 ## Skills
 
-[Agent Skills](https://docs.claude.com/en/docs/agents-and-tools/agent-skills/overview) are packaged workflows the model loads when a request matches. They use only the tools above and never change anything in GAM.
+[Agent Skills](https://docs.claude.com/en/docs/agents-and-tools/agent-skills/overview) are packaged workflows the model loads when a request matches. The first eight use only the read tools and never change anything in GAM. The last three work with the [write tools](docs/write-tools.md), which are off unless you switch them on. How they were tested before release (172 agent runs on real and deliberately broken insertion orders, 685 writes on a test network) is in [docs/testing.md](docs/testing.md).
 
 | Skill | Use it for |
 |---|---|
@@ -324,6 +326,9 @@ The server also ships MCP prompts (set up a profile, diagnose delivery, yesterda
 | `gam-pricing-and-demand-review` | Demand mix, floors and pricing rules, deals, and whether anything is sold below its reference price |
 | `gam-delivery-troubleshooting` | Why a campaign is not delivering, and which campaigns are behind |
 | `gam-availability-forecast` | Can we sell it, how much is already sold, will campaigns starve each other |
+| `gam-write-change` | Any change, the safe way: plan, full diff, confirm, apply, every change and the final state shown; undo and audit |
+| `gam-booking` | Book a campaign from an IO: order, line items, creatives uploaded and attached, validated by GAM before anything exists, checked against the forecast |
+| `gam-campaign-changes` | Edits to running campaigns: dates, goal, targeting, frequency caps, pause and resume, reservations, approvals, creative swaps and reuse |
 
 **Install in Claude Code** (all skills for your user):
 

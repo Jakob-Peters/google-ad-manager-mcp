@@ -16,15 +16,41 @@ import { annotationsFor, metaFor } from "./groups.js";
  *   access-control proxies can tell read / reporting / write apart
  */
 
+export interface ToolContext {
+  /**
+   * Ask the USER (not the model) to confirm, through the client's own dialog
+   * (MCP elicitation). Resolves true only on an explicit yes. Throws when the
+   * client cannot ask, so a write can never fall back to "assume yes".
+   */
+  confirm: (message: string) => Promise<boolean>;
+}
+
 export interface GamTool<Shape extends ZodRawShape = ZodRawShape> {
   name: string;
   description: string;
   inputSchema: Shape;
-  handler: (args: Record<string, unknown>) => Promise<unknown>;
+  handler: (args: Record<string, unknown>, ctx: ToolContext) => Promise<unknown>;
 }
 
 export function defineTool<Shape extends ZodRawShape>(tool: GamTool<Shape>): GamTool<Shape> {
   return tool;
+}
+
+async function confirmWithUser(server: McpServer, message: string): Promise<boolean> {
+  if (!server.server.getClientCapabilities()?.elicitation) {
+    throw new Error(
+      "This client cannot ask you to confirm (no MCP elicitation support), so writes are refused. Use a client that supports elicitation.",
+    );
+  }
+  const result = await server.server.elicitInput({
+    message,
+    requestedSchema: {
+      type: "object",
+      properties: { confirm: { type: "boolean", title: "Apply these changes to Google Ad Manager?" } },
+      required: ["confirm"],
+    },
+  });
+  return result.action === "accept" && result.content?.confirm === true;
 }
 
 export function registerTools(server: McpServer, tools: Array<GamTool<ZodRawShape>>): void {
@@ -45,7 +71,7 @@ export function registerTools(server: McpServer, tools: Array<GamTool<ZodRawShap
       async (args: Record<string, unknown>) => {
         const startedAt = Date.now();
         try {
-          const result = await tool.handler(args ?? {});
+          const result = await tool.handler(args ?? {}, { confirm: (message) => confirmWithUser(server, message) });
           log.info("tool", `${tool.name} ok in ${Date.now() - startedAt}ms`);
           return { content: [{ type: "text" as const, text: toolJson(result ?? null) }] };
         } catch (error) {

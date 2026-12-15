@@ -27,6 +27,17 @@ describe("RequestQueue", () => {
     expect(attempts).toBe(3);
   }, 15_000);
 
+  it("never resends a write after a timeout or 5xx (it may have landed), but retries a write refused for quota", async () => {
+    const queue = new RequestQueue("test", 1, 3);
+    let attempts = 0;
+    await expect(queue.add(async () => { attempts += 1; throw new Error("HTTP 503 UNAVAILABLE"); }, "POST create", true)).rejects.toThrow(/503/);
+    expect(attempts).toBe(1);
+    attempts = 0;
+    const ok = await queue.add(async () => { attempts += 1; if (attempts < 2) throw new Error("HTTP 429 RESOURCE_EXHAUSTED"); return "ok"; }, "POST create", true);
+    expect(ok).toBe("ok");
+    expect(attempts).toBe(2);
+  }, 15_000);
+
   it("does NOT retry non-transient failures", async () => {
     const queue = new RequestQueue("test", 1, 3);
     let attempts = 0;

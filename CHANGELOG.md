@@ -2,6 +2,53 @@
 
 Changes to the tools, their inputs and outputs, and their behaviour.
 
+## 1.0.0 — 2026-12-15
+
+### Added
+- **Write tools, off by default** (`GAM_WRITE_ENABLED`). `gam_write_plan`, `gam_write_apply`, `gam_write_revert` and `gam_write_log` run every write as plan → user confirms (MCP elicitation) → drift check → apply → read-back verification, with rollback from a local append-only log. Writes go to the test network only unless production is switched on twice. Archiving as removal adds an ` (archived)` suffix. Verified on a test network:
+  - **campaign**: companies, contacts, labels, teams, orders, line items. Updates merge into objects (a partial targeting change keeps the rest). Orders submit, approve, disapprove and retract (with or without reservation); line items reserve, release, activate, pause, resume, archive, delete.
+  - **bookings**: an order and its line items planned as one unit and validated by GAM (through a forecast) before anything is created; a failure part-way deletes what was made.
+  - **creatives**: image, HTML5 (.zip), third-party tag, VAST redirect and template creatives (custom templates included), and attaching them to line items. Files come from one folder (`GAM_WRITE_ASSET_DIR`), are typed by content, and never appear in plans or logs.
+  - **key-values**.
+  - Removing something that never served deletes it; anything that delivered is archived or deactivated with an ` (archived)` suffix.
+  - **inventory** (ad units, placements, sites, mobile apps), **yield** (pricing rules incl. target CPM, yield groups, targeting presets), **admin** (custom fields, saved reports, viewability providers), native styles and creative sets: generated from the discovery document, verified on a test network.
+  - Built but not yet verified, off by default: **deals**, **users**, **audiences**, **video** (DAI, CDN). Test networks lack them.
+  - Production writes are confined to a sandbox the server enforces: a name prefix, one advertiser, one ad unit for all targeting.
+  - Writes are never resent after a timeout or a 5xx (logged as "unknown" instead).
+  - Every apply returns `report`: a table of every field that changed, before and after, GAM's own changes included, and the client is told to show it whole. A write whose read-back fails is logged as "unverified", never lost.
+  - Every write method of the REST API is now covered: proposals (programmatic guaranteed), ad products, child publishers (MCM), forecast adjustments and segments, ad review center (block, allow, label), creative wrappers, suggested ad units, partners, video ad rules, ad spots, break templates, live streams, slates and CMS metadata. Off by default until verified; test networks lack most of them. Long-running actions are waited for. Targeting presets can be deleted.
+  - **Audit trail**, off by default (`GAM_WRITE_AUDIT`): every write call and GAM's answer, to a file and/or any https endpoint, hash-chained so edits and deletions show (`gam_write_log` `verify_audit`). A call that cannot be audited is not sent.
+
+  - Plans check what GAM would only refuse at apply, or never: nested fields, image pixel size against the creative size, click-through URLs, rates GAM cannot store. Legal but unlikely things come back as `warnings` in the plan and the confirmation dialog: a forecast short of the goal, a rate of 0 on a guaranteed line item, a placeholder price, plain http, a file named for another type.
+  - A booking's plan shows every field of the order and each line item; a refused booking says which line items passed; HOUSE line items can be booked. Create plans and reports show fields set to `false` or `0`; a delete returns a report.
+
+  - **Batches**: several writes under one confirmation (`entity: "batch"`), applied in order, stopping at the first refusal. **Dry run** for bookings (`options.dry_run`). `gam_write_assets` lists the creative files with their real type and pixel size. Plans warn about a likely duplicate creative, a booking that starts within 24 hours, and what a CPD rate comes to; a taken order name comes with the existing order's details.
+
+  See [docs/write-tools.md](docs/write-tools.md).
+
+### Changed
+- REST catalog re-pinned to discovery revision **20261210**: `adProducts` added; the overbook batch actions removed; `ADVERTISER_DOMAIN_NAME`, `TOPICS_STATUS`, `TOPICS_STATUS_NAME` and `AD_SERVER_UNFILTERED_IMPRESSIONS` removed from the report catalog. SOAP v202608 is still the latest version.
+- Ids come from resource names everywhere: the numeric `*Id` output fields were removed upstream.
+
+- `gam_get_line_item` counts the attached creatives itself (`creativesAttached`): GAM's `missingCreatives` can read false on a line item with none.
+- Forecasts on the test network say their figures are synthetic (`testNetwork`).
+- `gam_find_advertiser` also takes `search`, and finds names spelled with other letters (Søndergaard for Sondergaard). `gam_forecast_existing_line_item` takes the id as a string too.
+- `gam_ad_unit_tree` returns each ad unit's `sizes`, filters by `size`, and answers a search that finds nothing with the closest names (`didYouMean`).
+
+### Fixed
+- `gam_companies` with `company_ids` returned nothing after Google stopped accepting `companyId` as a filter field; it now filters on the resource name. The sweep covers it.
+- Orders read `endTimeUnlimited` (`unlimitedEndTime` was removed upstream); deals no longer report the removed `auctionPriorityEnabled`.
+
+### Known limitations (planned for 1.0.x / 1.1)
+- **Unverified suites**: deals, users, audiences, video, forecasting adjustments, proposals, MCM, ad review and the extras are built from the discovery document but not yet verified on a network that has them. They are off by default.
+- **Bookings**: creative targeting (one size per device) cannot go inside a booking, because GAM's forecast check refuses it: book, then update the line item, then attach. The booking plan has no budget field, so budget against goal × rate is checked by the skill, not the tool.
+- **Batches**: items are independent (an attachment cannot point at a creative created in the same batch: use two batches), and a batch stops at the first refusal without undoing the items already applied.
+- **Creatives**: GAM never deletes a creative; the duplicate warning matches advertiser, size and name or click-through, not the file itself.
+- **Price warnings** use fixed thresholds (CPM above 2,000, CPC above 200, in any currency): too low for currencies with small units.
+- **Reports and checks**: an approval's report does not show its line items moving from draft to ready; a delete plan lists the line items of an order, not the children of other objects; nothing checks that a political booking's creatives carry the EU political-ad flag.
+- **Read tools**: forecasts take whole days, not times of day; `gam_ad_unit_tree` has no out-of-page or native flag and its size filter matches exactly; there is no search of one value across all key-value keys; `gam_programmatic_buyers` cannot filter by partner id; the offline geo pack has gaps (the live lookup fills them).
+- **GAM itself**: `missingCreatives` can read false on a line item with nothing attached (`gam_get_line_item` counts for itself); test networks return synthetic forecasts (flagged as such).
+
 ## 0.3.0 — 2026-12-10
 
 Agent Skills: finished workflows on top of the tools, plus a profile that tailors them to each network. Tools gained `TOTAL_` metric aliases; three tool descriptions were corrected (see Fixed).

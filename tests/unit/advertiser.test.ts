@@ -7,9 +7,9 @@ const { parseCsv } = await import("../../src/tools/misc-inventory.js");
 
 describe("matchQuality — surviving GAM's own typos", () => {
   it("reaches a misspelled advertiser that substring search cannot", () => {
-    // live: an advertiser is spelled "Haralt Hardware (#VD) (NP)".
+    // live: an advertiser is spelled "Haralt Hardware (Agency A) (Old)".
     // gam_find_orders emits that id; gam_companies(search="harald") cannot find it.
-    const m = matchQuality("harald", "Haralt Hardware (#VD) (NP)");
+    const m = matchQuality("harald", "Haralt Hardware (Agency A) (Old)");
     expect(m).toEqual({ quality: "near", distance: 1 });
   });
 
@@ -26,7 +26,7 @@ describe("matchQuality — surviving GAM's own typos", () => {
 
   it("compares against WORDS, so a long company name cannot swallow a short query", () => {
     // without per-word comparison, whole-string distance would reject this
-    expect(matchQuality("hardware", "Haralt Hardware (#VD) (NP)")?.quality).toBe("contains");
+    expect(matchQuality("hardware", "Haralt Hardware (Agency A) (Old)")?.quality).toBe("contains");
     // and an unrelated brand of similar length must still not match
     expect(matchQuality("harald", "Seaside Hotel Northbay")).toBeUndefined();
   });
@@ -43,7 +43,7 @@ describe("matchQuality — multi-word queries", () => {
     // "harald" worked and "harald hardware" silently did not, because matching
     // compared the WHOLE query against each word of the name. A brand is
     // normally typed in full, so that was the common case failing.
-    expect(matchQuality("harald hardware", "Haralt Hardware (#VD) (NP)")).toEqual({ quality: "near", distance: 1 });
+    expect(matchQuality("harald hardware", "Haralt Hardware (Agency A) (Old)")).toEqual({ quality: "near", distance: 1 });
   });
 
   it("still matches the clean multi-word name as a substring", () => {

@@ -29,6 +29,8 @@ export interface SoapCallOptions {
   networkCode: string;
   /** Which rate queue to ride. Default: derived (test network / general). */
   queue?: "general" | "forecast";
+  /** A change: never resent after a timeout or 5xx (it may have landed). */
+  write?: boolean;
 }
 
 export interface SoapResult {
@@ -199,5 +201,5 @@ export async function soapCall(options: SoapCallOptions): Promise<SoapResult> {
     const methodResponse = first<Record<string, unknown>>(body[responseKey]);
     if (requestId) log.debug("soap", `${label} ok`, { requestId, responseTimeMs });
     return { response: methodResponse ?? {}, requestId, responseTimeMs };
-  }, label);
+  }, label, options.write ?? false);
 }

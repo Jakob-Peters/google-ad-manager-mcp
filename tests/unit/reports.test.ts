@@ -303,7 +303,7 @@ describe("runSavedReport — saved/shared reports run with their own definition"
         metricValueGroups: [{ primaryValues: [{ doubleValue: 0.5 }, { intValue: "1000" }] }],
       },
       {
-        dimensionValues: [{ intValue: "20260823" }, { stringListValue: { values: ["PubA", "puba.example", "billboard_1"] } }],
+        dimensionValues: [{ intValue: "20260823" }, { stringListValue: { values: ["PubA", "puba.example", "leaderboard_1"] } }],
         metricValueGroups: [{ primaryValues: [{ doubleValue: 0.25 }, { intValue: "3000" }] }],
       },
     ],

@@ -23,7 +23,6 @@ import { defineTool } from "./registry.js";
 
 interface RestCompany {
   name?: string;
-  companyId?: string;
   displayName?: string;
   type?: string;
   creditStatus?: string;
@@ -39,7 +38,7 @@ interface RestOrderRow {
   archived?: boolean;
   startTime?: string;
   endTime?: string;
-  unlimitedEndTime?: boolean;
+  endTimeUnlimited?: boolean;
   impressionsDelivered?: string;
   totalClicksDelivered?: string;
 }
@@ -151,6 +150,12 @@ export function searchStems(query: string): string[] {
     stems.add(token);
     if (token.length >= 6) stems.add(token.slice(0, -1));
   }
+  // "Sondergaard" must find "Søndergaard" (and back): GAM's contains() is exact, so
+  // also sweep the longest stretch of a token free of letters other alphabets spell differently
+  for (const token of distinctive.slice(0, 2)) {
+    const plain = token.split(/[oau\u00c0-\u024f]+/).sort((a, b) => b.length - a.length)[0] ?? "";
+    if (plain.length >= 4 && plain !== token) stems.add(plain);
+  }
   if (parts.length === 1 && q.length >= 6) stems.add(q.slice(0, -1));
   if (parts.length === 1 && q.length >= 8) stems.add(q.slice(0, -2));
   return [...stems];
@@ -169,7 +174,8 @@ export const findAdvertiserTool = defineTool({
     "line items are named generically ('Mobile / desktop') — it under-scopes without saying so. " +
     "NEXT: gam_find_line_items(order_id=…) for line items, gam_diagnose_order for health.",
   inputSchema: {
-    name: z.string().min(2).describe("Advertiser or brand name, as a human would say it."),
+    name: z.string().min(2).optional().describe("Advertiser or brand name, as a human would say it."),
+    search: z.string().min(2).optional().describe("Same as name (the argument the other find tools use)."),
     include_orders: z.boolean().optional().describe("Attach each advertiser's orders (default true)."),
     include_archived_orders: z.boolean().optional().describe("Default false."),
     max_advertisers: z.number().int().min(1).max(25).optional().describe("Exact/substring matches to return (default 8); up to 5 spelling-variant matches are added on top."),
@@ -178,7 +184,8 @@ export const findAdvertiserTool = defineTool({
   handler: async (args) => {
     const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
     assertAllowedNetwork(networkCode);
-    const query = (args.name as string).trim();
+    const query = String(args.name ?? args.search ?? "").trim();
+    if (query.length < 2) throw new Error("gam_find_advertiser needs name (or search): at least 2 characters.");
     const maxAdvertisers = (args.max_advertisers as number | undefined) ?? 8;
     const withOrders = (args.include_orders as boolean | undefined) ?? true;
 
@@ -194,7 +201,7 @@ export const findAdvertiserTool = defineTool({
       );
       if (!exhausted) sweepExhausted = false;
       for (const c of items) {
-        const id = c.companyId ?? idFromResourceName(c.name);
+        const id = idFromResourceName(c.name);
         if (id) byId.set(id, c);
       }
     }
@@ -269,7 +276,7 @@ export const findAdvertiserTool = defineTool({
         status: o.status,
         programmatic: o.programmatic ?? false,
         startTime: o.startTime,
-        endTime: o.unlimitedEndTime || o.endTime?.startsWith("9999-") ? undefined : o.endTime,
+        endTime: o.endTimeUnlimited || o.endTime?.startsWith("9999-") ? undefined : o.endTime,
         delivered: { impressions: toNum(o.impressionsDelivered), clicks: toNum(o.totalClicksDelivered) },
       }));
       advertisers.push({

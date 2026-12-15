@@ -14,7 +14,6 @@ function jsonResponse(body: unknown): Response {
 
 const COMPANY = {
   name: "networks/1111/companies/900",
-  companyId: "900",
   displayName: "ACME Media",
   type: "ADVERTISER",
   creditStatus: "ON_HOLD",
@@ -83,7 +82,7 @@ describe("gam_companies", () => {
     // regression for the systemic limit+1 overfetch bug: the discarded extra row
     // sat BEFORE the returned token, so every page boundary lost one row
     vi.mocked(fetch).mockResolvedValueOnce(
-      jsonResponse({ companies: [COMPANY, { ...COMPANY, companyId: "901", name: "networks/1111/companies/901" }], nextPageToken: "tok2", totalSize: 5 }),
+      jsonResponse({ companies: [COMPANY, { ...COMPANY, name: "networks/1111/companies/901" }], nextPageToken: "tok2", totalSize: 5 }),
     );
     const result = (await companiesTool.handler({ limit: 2 })) as {
       items: unknown[];
@@ -97,11 +96,11 @@ describe("gam_companies", () => {
     expect(result.next_page_token).toBe("tok2"); // token sits exactly after the last shown row
   });
 
-  it("fetches specific ids via an OR chain of companyId equalities", async () => {
+  it("fetches specific ids via an OR chain of resource-name equalities (companyId is not filterable since rev 20261210)", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ companies: [COMPANY], totalSize: 1 }));
     await companiesTool.handler({ company_ids: ["900", "901"] });
     const url = decodeURIComponent(String(vi.mocked(fetch).mock.calls[0]![0])).replace(/\+/g, " ");
-    expect(url).toContain("(companyId = 900) OR (companyId = 901)");
+    expect(url).toContain('(name = "networks/1111/companies/900") OR (name = "networks/1111/companies/901")');
   });
 
   it("kind=third_party and kind=rich_media switch resource and shape", async () => {

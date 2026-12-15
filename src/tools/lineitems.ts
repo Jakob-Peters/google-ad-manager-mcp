@@ -227,9 +227,20 @@ export const getLineItemTool = defineTool({
 
     const { timeZoneId } = await networkMeta(networkCode);
     const includeTargeting = (args.include_targeting as boolean | undefined) ?? true;
+    // GAM's missingCreatives can read false on a line item with nothing attached: count for ourselves
+    const attached = (await restGet(`networks/${networkCode}/lineItems/${args.line_item_id as string}/creatives`, networkCode, { pageSize: 200 })
+      .then((r) => (r as { lineItemCreativeAssociations?: Array<{ status?: string }>; creatives?: Array<{ status?: string }> }))
+      .then((r) => r.lineItemCreativeAssociations ?? r.creatives ?? [])
+      .catch(() => undefined));
     return {
       networkCode,
       ...shapeRow(li),
+      ...(attached
+        ? {
+            creativesAttached: { total: attached.length, active: attached.filter((a) => a.status === "ACTIVE").length },
+            ...(attached.filter((a) => a.status === "ACTIVE").length === 0 ? { creativesNote: "no active creative is attached: it cannot serve, whatever missingCreatives says" } : {}),
+          }
+        : {}),
       externalId: li.externalLineItemId,
       reservationStatus: li.reservationStatus,
       archived: li.archived,

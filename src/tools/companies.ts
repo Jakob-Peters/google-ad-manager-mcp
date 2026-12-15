@@ -12,7 +12,6 @@ import { defineTool } from "./registry.js";
 
 interface RestCompany {
   name?: string;
-  companyId?: string;
   displayName?: string;
   type?: string;
   creditStatus?: string;
@@ -129,7 +128,8 @@ export const companiesTool = defineTool({
       (args.search as string | undefined) ? contains("displayName", args.search as string) : undefined,
       (args.type as string | undefined) ? cond("type", "=", args.type as string) : undefined,
       (args.credit_status as string | undefined) ? cond("creditStatus", "=", args.credit_status as string) : undefined,
-      ids && ids.length > 0 ? inList("companyId", ids.map(Number)) : undefined,
+      // rev 20261210 removed companyId as a filter field ("not supported for filtering"); the resource name works
+      ids && ids.length > 0 ? inList("name", ids.map((id) => `networks/${networkCode}/companies/${id}`)) : undefined,
     );
     const { items, totalSize, exhausted, nextPageToken } = await restListAll<RestCompany>(
       `networks/${networkCode}/companies`,
@@ -166,7 +166,7 @@ export const companiesTool = defineTool({
     const contactsNote = contactNotes.length > 0 ? contactNotes.join("; ") : undefined;
 
     const rows = visible.map((c) => ({
-      id: c.companyId ?? idFromResourceName(c.name),
+      id: idFromResourceName(c.name),
       name: c.displayName,
       type: c.type,
       creditStatus: c.creditStatus,
