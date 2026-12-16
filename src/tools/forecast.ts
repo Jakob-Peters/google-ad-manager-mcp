@@ -7,7 +7,8 @@ import {
 } from "../gam/rest/forecast.js";
 import { isPastDate, type AvailabilityForecastResult, type ForecastTargetingInput } from "../gam/forecast-shared.js";
 import { networkMeta } from "../gam/network-meta.js";
-import { restGet } from "../gam/rest/client.js";
+import { idFromResourceName, restGet, restListAll } from "../gam/rest/client.js";
+import { inList } from "../gam/rest/filter.js";
 import { defineTool, networkCodeInput } from "./registry.js";
 
 /** Test networks answer forecasts with made-up figures (delivered on line items that never ran): say so. */
@@ -256,27 +257,25 @@ export const forecastDeliveryTool = defineTool({
     // delivery to predict, and GAM says so with a plain 0. Rendered as
     // `predictedDeliveryUnits: 0` beside a line item serving 120k/day, that
     // reads as "will deliver nothing" — the opposite of the truth. Label it.
-    const annotated = await Promise.all(
-      forecasts.map(async (f) => {
-        if (f.predictedDeliveryUnits !== 0) return f;
-        let goalType: string | undefined;
-        try {
-          const li = (await restGet(`networks/${networkCode}/lineItems/${f.lineItemId}`, networkCode)) as {
-            goal?: { goalType?: string };
-          };
-          goalType = li.goal?.goalType;
-        } catch {
-          return f; // a label lookup must never cost the forecast
-        }
-        if (goalType && goalType !== "NONE") return f; // a real zero prediction
-        return {
-          ...f,
-          predictedDeliveryUnits: undefined,
-          notApplicable:
-            "this line item carries no delivery goal, so there is nothing to predict — the 0 GAM returns is " +
-            "'not applicable', NOT 'will not deliver'. Use gam_check_pacing for what it is actually serving.",
-        };
-      }),
+    const zeros = forecasts.filter((f) => f.predictedDeliveryUnits === 0).map((f) => `networks/${networkCode}/lineItems/${f.lineItemId}`);
+    const { items: lineItems } = zeros.length
+      ? await restListAll<{ name?: string; goal?: { goalType?: string } }>(`networks/${networkCode}/lineItems`, networkCode, "lineItems", {
+          filter: inList("name", zeros),
+          maxItems: zeros.length,
+          params: { $fields: "nextPageToken,lineItems(name,goal)" },
+        }).catch(() => ({ items: [] })) // a label lookup must never cost the forecast
+      : { items: [] };
+    const goalless = new Set(lineItems.filter((li) => (li.goal?.goalType ?? "NONE") === "NONE").map((li) => Number(idFromResourceName(li.name))));
+    const annotated = forecasts.map((f) =>
+      f.predictedDeliveryUnits === 0 && goalless.has(f.lineItemId!)
+        ? {
+            ...f,
+            predictedDeliveryUnits: undefined,
+            notApplicable:
+              "this line item carries no delivery goal, so there is nothing to predict — the 0 GAM returns is " +
+              "'not applicable', NOT 'will not deliver'. Use gam_check_pacing for what it is actually serving.",
+          }
+        : f,
     );
     const anyNotApplicable = annotated.some((f) => "notApplicable" in f);
     return {

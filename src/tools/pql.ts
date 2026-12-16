@@ -4,7 +4,8 @@ import { networkMeta } from "../gam/network-meta.js";
 import { pqlSelect, type PqlValue } from "../gam/soap/pql.js";
 import { MAX_PAGE_SIZE, type BindValue } from "../gam/soap/statement.js";
 import { nearestNames } from "../gam/report-vocabulary.js";
-import { idFromResourceName, restGet } from "../gam/rest/client.js";
+import { idFromResourceName, restListAll } from "../gam/rest/client.js";
+import { inList } from "../gam/rest/filter.js";
 import { fetchUsersByIds } from "./people.js";
 import { defineTool, networkCodeInput } from "./registry.js";
 
@@ -334,16 +335,13 @@ async function resolveEntityNames(
     const ids = [...idSet].filter((id) => DIGITS.test(id));
     if (ids.length === 0) continue;
     if (entityType === "PLACEMENT") {
-      await Promise.all(
-        ids.slice(0, MAX_REST_NAME_LOOKUPS).map(async (id) => {
-          try {
-            const p = (await restGet(`networks/${networkCode}/placements/${id}`, networkCode)) as { displayName?: string };
-            if (p.displayName) names.set(`PLACEMENT:${id}`, p.displayName);
-          } catch {
-            // best-effort, like the PQL lookups below
-          }
-        }),
-      );
+      const wanted = ids.slice(0, MAX_REST_NAME_LOOKUPS);
+      const { items } = await restListAll<{ name?: string; displayName?: string }>(`networks/${networkCode}/placements`, networkCode, "placements", {
+        filter: inList("name", wanted.map((id) => `networks/${networkCode}/placements/${id}`)),
+        maxItems: wanted.length,
+        params: { $fields: "nextPageToken,placements(name,displayName)" },
+      }).catch(() => ({ items: [] })); // best-effort, like the PQL lookups below
+      for (const p of items) if (p.displayName) names.set(`PLACEMENT:${idFromResourceName(p.name)}`, p.displayName);
       continue;
     }
     if (!table) continue;

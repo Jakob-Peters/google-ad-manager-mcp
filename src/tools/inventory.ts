@@ -18,7 +18,6 @@ interface RestAdUnit {
   status?: string;
   explicitlyTargeted?: boolean;
   hasChildren?: boolean;
-  updateTime?: string;
   adUnitSizes?: Array<{ size?: { width?: number; height?: number; sizeType?: string }; environmentType?: string }>;
 }
 
@@ -52,6 +51,7 @@ async function loadAdUnits(networkCode: string, refresh: boolean): Promise<AdUni
 
   const { items, exhausted } = await restListAll<RestAdUnit>(`networks/${networkCode}/adUnits`, networkCode, "adUnits", {
     maxItems: MAX_UNITS_FETCH,
+    params: { $fields: "nextPageToken,adUnits(name,displayName,adUnitCode,parentAdUnit,status,explicitlyTargeted,hasChildren,adUnitSizes)" },
   });
   const rows: AdUnitRow[] = items.map((u) => ({
     id: idFromResourceName(u.name) ?? "?",
