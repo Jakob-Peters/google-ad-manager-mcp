@@ -1,5 +1,5 @@
 import { restGet, restListAll, restPatch, restPost } from "../gam/rest/client.js";
-import { assertWritableNetwork, enabledSuites } from "./config.js";
+import { assertSameNetwork, assertWritableNetwork, enabledSuites } from "./config.js";
 import { changeReport, createdFields, diff, diffAll, equal, holds, type FieldChange } from "./diff.js";
 import {
   ARCHIVED_SUFFIX,
@@ -109,7 +109,11 @@ export interface Verification {
 function base(networkCode: string, entity: EntityDef, ref?: { id?: string; fields?: Record<string, unknown> }): string {
   if (!entity.parent) return `networks/${networkCode}/${entity.collection}`;
   const fromFields = ref?.fields?.[entity.parent.field];
-  if (typeof fromFields === "string") return `${fromFields}/${entity.collection}`;
+  if (typeof fromFields === "string") {
+    const parent = `networks/${networkCode}/${entity.parent.collection}/`;
+    if (!fromFields.startsWith(parent) || !/^\d+$/.test(fromFields.slice(parent.length))) throw new Error(`${entity.parent.field} must be "${parent}<id>", not "${fromFields}".`);
+    return `${fromFields}/${entity.collection}`;
+  }
   const parentId = ref?.id?.split("/")[0];
   if (!parentId || !ref?.id?.includes("/")) {
     throw new Error(`${entity.label} ids are "<${entity.parent.field} id>/<id>"; on create, set ${entity.parent.field}.`);
@@ -179,6 +183,7 @@ function entityKeyInBody(entity: EntityDef): string {
 /** A–D: read, snapshot, draft, diff. Nothing is sent to GAM except reads. */
 export async function plan(input: PlanInput): Promise<Plan> {
   assertWritableNetwork(input.networkCode);
+  assertSameNetwork(input.fields, input.networkCode);
   const entity = entityFor(input.entity, enabledSuites());
   // `{file}` references become name + size + hash markers; bytes are read on apply.
   // A template's asset variables accept only the file types the template allows.

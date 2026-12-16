@@ -107,6 +107,16 @@ export function assertWritableNetwork(networkCode: string): void {
   }
 }
 
+/** Throws when a field names an object of another network: a write stays on the network it was planned for. */
+export function assertSameNetwork(fields: unknown, networkCode: string): void {
+  if (typeof fields === "string") {
+    const other = fields.match(/^networks\/([^/]+)/)?.[1];
+    if (other !== undefined && other !== networkCode) throw new Error(`"${fields}" is on network ${other}, but this write is planned on network ${networkCode}. Nothing was planned.`);
+  } else if (fields && typeof fields === "object") {
+    for (const v of Object.values(fields)) assertSameNetwork(v, networkCode);
+  }
+}
+
 export function defaultWriteNetwork(): string {
   const first = writeNetworks()[0];
   if (!first) throw new Error("No write network configured: set GAM_TEST_NETWORK_CODE or GAM_WRITE_NETWORKS.");

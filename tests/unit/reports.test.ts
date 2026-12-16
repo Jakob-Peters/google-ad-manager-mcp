@@ -52,16 +52,17 @@ describe("runReport engine", () => {
   });
 
   it("the scratch-report cache is per NETWORK — an identical definition on another network never reuses the first one's report", async () => {
-    const run = () =>
+    const on = (network: string, body: unknown) => jsonResponse(JSON.parse(JSON.stringify(body).replaceAll("networks/1111/", `networks/${network}/`)));
+    const run = (network: string) =>
       vi.mocked(fetch)
-        .mockResolvedValueOnce(jsonResponse(NO_SCRATCH))
-        .mockResolvedValueOnce(jsonResponse(CREATE_OK))
-        .mockResolvedValueOnce(jsonResponse(RUN_OK))
-        .mockResolvedValueOnce(jsonResponse(OP_DONE))
-        .mockResolvedValueOnce(jsonResponse(ROWS));
-    run();
+        .mockResolvedValueOnce(on(network, NO_SCRATCH))
+        .mockResolvedValueOnce(on(network, CREATE_OK))
+        .mockResolvedValueOnce(on(network, RUN_OK))
+        .mockResolvedValueOnce(on(network, OP_DONE))
+        .mockResolvedValueOnce(on(network, ROWS));
+    run("1111");
     await runReport(BASE);
-    run();
+    run("2222");
     await runReport({ ...BASE, networkCode: "2222" });
     // the second run looked up / created on ITS OWN network instead of reusing 1111's cached report
     expect(String(vi.mocked(fetch).mock.calls[5]![0])).toContain("/v1/networks/2222/reports");

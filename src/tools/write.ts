@@ -75,6 +75,7 @@ export const writePlanTool = defineTool({
       if (!Array.isArray(items)) throw new Error("batch needs fields.items: an array of {entity, operation, id?, fields?, options?}.");
       const b = await planBatch(items.map((i) => {
         if (i.entity === "booking" || i.entity === "batch") throw new Error("A batch holds single writes; plan a booking on its own.");
+        if (i.network_code !== undefined) throw new Error("Batch items have no network_code of their own; set it on the batch.");
         return { entity: String(i.entity), operation: i.operation as Plan["operation"], networkCode, id: i.id as string | undefined, fields: i.fields as Record<string, unknown> | undefined, options: i.options as Record<string, unknown> | undefined };
       }));
       return { ...shape(b), members: b.members.map((m) => ({ planId: m.id, entity: m.entity, operation: m.operation, resourceName: m.resourceName ?? "(created on apply)" })) };

@@ -446,6 +446,44 @@ describe("bookings: validate everything first, create all or nothing", () => {
   });
 });
 
+describe("a write stays on the network it was planned for", () => {
+  beforeEach(() => {
+    process.env.GAM_WRITE_ENABLED = "true";
+    process.env.GAM_WRITE_LOG = join(mkdtempSync(join(tmpdir(), "gamw-")), "log.jsonl");
+    vi.stubGlobal("fetch", vi.fn(async () => ok({})));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.GAM_WRITE_ENABLED;
+  });
+  const attach = (lineItem: string, creative = "networks/2222/creatives/7") =>
+    plan({ entity: "line_item_creative", operation: "create", networkCode: "2222", fields: { lineItem, creative } });
+
+  it("refuses an attachment whose line item or creative is on production, with no request sent", async () => {
+    await expect(attach("networks/1111/lineItems/5")).rejects.toThrow(/on network 1111/);
+    await expect(attach("networks/2222/lineItems/5", "networks/1111/creatives/7")).rejects.toThrow(/on network 1111/);
+    await expect(attach("networks/2222/../1111/lineItems/5")).rejects.toThrow(/not on network 2222|must be "networks/);
+    expect(fetch).not.toHaveBeenCalled();
+    expect((await attach("networks/2222/lineItems/5")).calls[0]!.path).toBe("networks/2222/lineItems/5/creatives");
+  });
+
+  it("refuses another network inside an order or a booking", async () => {
+    await expect(plan({ entity: "order", operation: "update", networkCode: "2222", id: "50", fields: { advertiser: "networks/1111/companies/9" } })).rejects.toThrow(/on network 1111/);
+    await expect(planBooking({ networkCode: "2222", order: { displayName: "x" }, lineItems: [{ targeting: { inventoryTargeting: { targetedAdUnits: [{ adUnit: "networks/1111/adUnits/1" }] } } }] })).rejects.toThrow(/on network 1111/);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("the client itself refuses a path on another network", async () => {
+    const { restGet, restPatch, restPost } = await import("../../src/gam/rest/client.js");
+    for (const path of ["networks/1111/orders/5", "networks/2222/../1111/orders/5", "networks/2222/%2e%2e/1111/orders/5", "networks/22222/orders/5", "networks/1111:runAvailabilityForecast"]) {
+      await expect(restGet(path, "2222")).rejects.toThrow(/not on network 2222/);
+      await expect(restPost(path, "2222", {})).rejects.toThrow(/not on network 2222/);
+      await expect(restPatch(path, "2222", {}, ["notes"])).rejects.toThrow(/not on network 2222/);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
 describe("delete", () => {
   beforeEach(() => {
     process.env.GAM_WRITE_ENABLED = "true";

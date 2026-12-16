@@ -18,6 +18,7 @@ Changes to the tools, their inputs and outputs, and their behaviour.
 - The warning before an order is deleted names all of its line items (it stopped at 100).
 
 ### Security
+- **A write stays on the network it was planned for.** In 1.0.0 to 1.2.0 a creative attachment planned on the test network could name a line item of the production network, and the request went there: past the production switch, the network list and the production sandbox. The dialog said the test network and showed the real line item only in a field row. Plans now refuse any field that names another network, and the client refuses every request whose path is on another network than the one that was checked. Update if you use the write tools.
 - `zod` 4.6.7 fixes a memory exhaustion advisory. `vitest` 5 clears the advisories in the development tools; `npm audit` reports none.
 
 ## 1.2.0 — 2026-12-16

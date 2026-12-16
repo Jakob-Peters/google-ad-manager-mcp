@@ -1,5 +1,5 @@
 import { restGet, restPost } from "../gam/rest/client.js";
-import { assertWritableNetwork, enabledSuites } from "./config.js";
+import { assertSameNetwork, assertWritableNetwork, enabledSuites } from "./config.js";
 import { changeReport, createdFields, holds } from "./diff.js";
 import { geoFindings, lineItemFindings, type GeoReads } from "./checks.js";
 import { outcomeUnknown } from "../gam/queue.js";
@@ -70,6 +70,7 @@ export async function dryRunBooking(input: BookingInput): Promise<BookingDryRun>
 
 export async function planBooking(input: BookingInput, dryRun = false) {
   assertWritableNetwork(input.networkCode);
+  assertSameNetwork([input.order, input.lineItems], input.networkCode);
   const suites = enabledSuites();
   const order = entityFor("order", suites);
   const lineItem = entityFor("line_item", suites);

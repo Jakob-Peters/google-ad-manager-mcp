@@ -86,8 +86,16 @@ async function doFetch(url: string, init: RequestInit, label: string): Promise<u
 }
 
 /** GET {base}/{path}. `path` is relative, e.g. `networks/123/lineItems`. */
-export async function restGet(path: string, networkCode: string, options: RestListOptions = {}): Promise<unknown> {
+/** The URL of a path, refused when it resolves to another network than the one the caller checked. */
+function urlFor(path: string, networkCode: string): URL {
   const url = new URL(`${GAM_REST_BASE}/${path}`);
+  const [, , collection, network = ""] = url.pathname.split("/"); // after URL has resolved any ".."
+  if (collection !== "networks" || network.split(":")[0] !== networkCode) throw new Error(`Refused: ${path} is not on network ${networkCode}.`);
+  return url;
+}
+
+export async function restGet(path: string, networkCode: string, options: RestListOptions = {}): Promise<unknown> {
+  const url = urlFor(path, networkCode);
   if (options.filter) url.searchParams.set("filter", options.filter);
   if (options.orderBy) url.searchParams.set("orderBy", options.orderBy);
   if (options.pageSize) url.searchParams.set("pageSize", String(Math.min(options.pageSize, 1000)));
@@ -100,7 +108,7 @@ export async function restGet(path: string, networkCode: string, options: RestLi
 const isWritePost = (path: string) => !path.includes(":") || /:batch/.test(path);
 
 export async function restPost(path: string, networkCode: string, body?: unknown): Promise<unknown> {
-  const url = `${GAM_REST_BASE}/${path}`;
+  const url = urlFor(path, networkCode).toString();
   const send = () =>
     queueFor(networkCode, path).add(
       () => doFetch(url, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) }, `POST ${path}`),
@@ -112,7 +120,7 @@ export async function restPost(path: string, networkCode: string, body?: unknown
 
 /** PATCH {base}/{path}?updateMask=… — only the masked fields change. */
 export async function restPatch(path: string, networkCode: string, body: unknown, updateMask: string[]): Promise<unknown> {
-  const url = new URL(`${GAM_REST_BASE}/${path}`);
+  const url = urlFor(path, networkCode);
   url.searchParams.set("updateMask", updateMask.join(","));
   return audited("PATCH", `${path}?updateMask=${updateMask.join(",")}`, networkCode, body, () =>
     queueFor(networkCode, path).add(
