@@ -7,6 +7,15 @@ Changes to the tools, their inputs and outputs, and their behaviour.
 ### Changed
 - An unknown field inside a nested input (a `where`, `having` or `sort` entry, a key-value criterion, a frequency cap) is refused by name. It was dropped silently, so a misspelled `operator` fell back to the default.
 - Validation messages are worded differently (zod 4).
+- Faster: placement names in the change history and goals in the delivery forecast are looked up in one request, the ad unit tree reads only the fields it uses, and a line item diagnosis runs its checks side by side.
+
+### Fixed
+- A booking that GAM did not answer is logged as `unknown`, so undoing it says to look in GAM first. It was logged as failed, and an undo said nothing had been created. If the clean-up of a failed booking fails too, the undo names what may be left.
+- The "order name is taken" message gives the real delivered impressions (it always said 0).
+- `gam_forecast_availability` and `gam_traffic_data` accept audience segment ids ending in `~direct` or `~global`.
+- `gam_diagnose_order` keeps both notes when checks were skipped and the list of problem line items was cut.
+- `gam_get_line_item` counts all attached creatives (it stopped at 200), and sizes without a width, such as fluid, no longer show as `undefinedxundefined`.
+- The warning before an order is deleted names all of its line items (it stopped at 100).
 
 ### Security
 - `zod` 4.6.7 fixes a memory exhaustion advisory. `vitest` 5 clears the advisories in the development tools; `npm audit` reports none.

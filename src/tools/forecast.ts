@@ -65,7 +65,8 @@ export function forecastTargeting(args: Record<string, unknown>, meta: { rootAdU
     customTargeting: (args.custom_targeting as Array<{ key_id: number; value_ids: number[]; operator?: "IS" | "IS_NOT" }> | undefined)?.map(
       (c) => ({ keyId: c.key_id, valueIds: c.value_ids, operator: c.operator }),
     ),
-    audienceSegmentIds: args.audience_segment_ids as string[] | undefined,
+    // GAM drops the licence suffix itself over REST; SOAP takes numbers only
+    audienceSegmentIds: (args.audience_segment_ids as string[] | undefined)?.map((id) => id.replace(/~(direct|global)$/, "")),
     deviceCategories: args.device_categories as ForecastTargetingInput["deviceCategories"],
   };
 
@@ -141,7 +142,7 @@ export const forecastAvailabilityTool = defineTool({
       throw new Error(`start_date ${startDate} is in the past (network time zone ${meta.timeZoneId}). Use "now" or a future date.`);
     }
     const segmentIds = (args.audience_segment_ids as string[] | undefined) ?? [];
-    const badSegments = segmentIds.filter((id) => !/^\d{8,}$/.test(id));
+    const badSegments = segmentIds.filter((id) => !/^\d{8,}(~direct|~global)?$/.test(id));
     if (badSegments.length > 0) {
       throw new Error(
         `Invalid audience segment id(s): ${badSegments.join(", ")} — real GAM segment ids are 8+ digits. Look them up first instead of guessing.`,

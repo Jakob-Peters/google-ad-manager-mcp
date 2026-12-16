@@ -726,6 +726,10 @@ export const diagnoseOrderTool = defineTool({
         missingCreatives: r.missingCreatives,
       }));
     const problems = capped(problemRows, 10, "problem line items");
+    const notes = [
+      ...(orderSkipped.length > 0 ? ["some checks could not run — the verdict covers the checks that did"] : []),
+      ...(problems.truncated && problems.note ? [problems.note] : []),
+    ];
 
     return {
       networkCode,
@@ -733,7 +737,8 @@ export const diagnoseOrderTool = defineTool({
       orderName: order.displayName,
       orderStatus: order.status,
       verdict,
-      ...(orderSkipped.length > 0 ? { checks_skipped: orderSkipped, note: "some checks could not run — the verdict covers the checks that did" } : {}),
+      ...(orderSkipped.length > 0 ? { checks_skipped: orderSkipped } : {}),
+      ...(notes.length > 0 ? { note: notes.join("; ") } : {}),
       ...("tzAssumed" in meta ? { defaults_applied: ["network time zone lookup failed → assumed UTC for dates"] } : {}),
       likely_causes: [...fails, ...warns].map((c) => c.detail),
       checks,
@@ -741,7 +746,7 @@ export const diagnoseOrderTool = defineTool({
         ? {
             problemLineItems: problems.items,
             problemLineItemCount: problemRows.length,
-            ...(problems.truncated ? { problemLineItemsTruncated: true, note: problems.note } : {}),
+            ...(problems.truncated ? { problemLineItemsTruncated: true } : {}),
           }
         : {}),
     };

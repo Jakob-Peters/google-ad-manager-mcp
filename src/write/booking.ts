@@ -94,7 +94,7 @@ export async function planBooking(input: BookingInput, dryRun = false) {
       const day = (v: unknown) => (typeof v === "string" ? v.slice(0, 10) : "?");
       problems.push(
         `Order name "${name}" is taken by ${o.name}: advertiser ${String(o.advertiser ?? "?")}, status ${String(o.status ?? "?")}, ` +
-          `${day(o.startTime)} to ${day(o.endTime)}, ${String((o.stats as { impressionsDelivered?: unknown } | undefined)?.impressionsDelivered ?? 0)} impressions delivered. ` +
+          `${day(o.startTime)} to ${day(o.endTime)}, ${String(o.impressionsDelivered ?? 0)} impressions delivered. ` +
           `GAM order names are unique: if it is this same IO, do not book it again; otherwise choose another name.`,
       );
     }
@@ -221,11 +221,10 @@ export async function applyBooking(p: LogRecord & { draft: { order: Fields; line
     }
     const failed: LogRecord = {
       kind: "change", id: newId("chg"), at: new Date().toISOString(), planId, entity: "booking", operation: "create",
-      networkCode: n, status: "failed", error: message(e), created: [orderName, ...createdLineItems].filter(Boolean), cleanup,
+      networkCode: n, status: outcomeUnknown(message(e)) ? "unknown" : "failed", error: message(e), created: [orderName, ...createdLineItems].filter(Boolean), cleanup,
       verification: { matched: false, mismatches: [], unexpected: [] },
     };
     append(failed);
-    if (outcomeUnknown(message(e))) failed.status = "unknown";
     throw new Error(`Booking not created${failed.status === "unknown" ? " (GAM did not answer the last call; check GAM for a stray object)" : ""}: ${message(e)}. ${orderName ? `What was created was ${cleanup}.` : "Nothing was created."} Logged as ${failed.id}.`);
   }
 

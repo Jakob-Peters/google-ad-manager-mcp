@@ -6,6 +6,7 @@ import { datedSeries, deliveredBlock, VIEWABLE_UNAVAILABLE_NOTE, moneyFromRest, 
 import { networkMeta, dayBounds } from "../gam/network-meta.js";
 import { deliverySettings, goalBlock, limitsOf, type GoalBlock, type RestDeliverySettings } from "../gam/line-item-settings.js";
 import { creativeFlagMeaning } from "../gam/flags.js";
+import { fetchLicas } from "./creatives-lica.js";
 import { defineTool, networkCodeInput } from "./registry.js";
 
 /**
@@ -229,10 +230,7 @@ export const getLineItemTool = defineTool({
     const { timeZoneId } = await networkMeta(networkCode);
     const includeTargeting = (args.include_targeting as boolean | undefined) ?? true;
     // GAM's missingCreatives can read false on a line item with nothing attached: count for ourselves
-    const attached = (await restGet(`networks/${networkCode}/lineItems/${args.line_item_id as string}/creatives`, networkCode, { pageSize: 200 })
-      .then((r) => (r as { lineItemCreativeAssociations?: Array<{ status?: string }>; creatives?: Array<{ status?: string }> }))
-      .then((r) => r.lineItemCreativeAssociations ?? r.creatives ?? [])
-      .catch(() => undefined));
+    const attached = await fetchLicas(networkCode, Number(args.line_item_id)).catch(() => undefined);
     return {
       networkCode,
       ...shapeRow(li),
@@ -248,7 +246,7 @@ export const getLineItemTool = defineTool({
       environmentType: li.environmentType,
       valueCpm: moneyFromRest(li.valueCpm),
       creativePlaceholders: (li.creativePlaceholders ?? []).map((p) => ({
-        size: p.size ? `${p.size.width}x${p.size.height}` : undefined,
+        size: p.size?.width ? `${p.size.width}x${p.size.height}` : undefined,
         expectedCreativeCount: p.expectedCreativeCount,
         sizeType: p.size?.sizeType,
       })),

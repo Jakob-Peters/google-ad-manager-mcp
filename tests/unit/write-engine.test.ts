@@ -363,8 +363,8 @@ describe("bookings: validate everything first, create all or nothing", () => {
   });
 
   it("refuses a taken order name before checking anything else", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(ok({ orders: [{ name: "networks/2222/orders/1" }] })).mockResolvedValue(ok({ availabilityForecastResult: {} }));
-    await expect(planBooking({ networkCode: "2222", order: ORDER_IN, lineItems: [LI] })).rejects.toThrow(/Order name "Spring" is taken/);
+    vi.mocked(fetch).mockResolvedValueOnce(ok({ orders: [{ name: "networks/2222/orders/1", impressionsDelivered: "1200" }] })).mockResolvedValue(ok({ availabilityForecastResult: {} }));
+    await expect(planBooking({ networkCode: "2222", order: ORDER_IN, lineItems: [LI] })).rejects.toThrow(/Order name "Spring" is taken.*1200 impressions delivered/);
   });
 
   it("plans show every field of the order and each line item, and warn when the forecast is short of the goal", async () => {
@@ -422,6 +422,27 @@ describe("bookings: validate everything first, create all or nothing", () => {
       .mockResolvedValueOnce(ok({})); // order deleted
     await expect(apply(p.id, yes)).rejects.toThrow(/Booking not created: .*Something new.*What was created was deleted again/);
     expect(calls().slice(-1)[0]).toBe("POST networks/2222/orders:batchDelete");
+  });
+
+  const failedBooking = async (...after: Response[]) => {
+    vi.mocked(fetch).mockResolvedValueOnce(ok({})).mockResolvedValueOnce(ok({ availabilityForecastResult: {} }));
+    const p = await planBooking({ networkCode: "2222", order: ORDER_IN, lineItems: [LI] });
+    vi.mocked(fetch).mockResolvedValueOnce(ok({ orders: [{ name: "networks/2222/orders/77" }] }));
+    for (const r of after) vi.mocked(fetch).mockResolvedValueOnce(r);
+    await expect(apply(p.id, yes)).rejects.toThrow(/Booking not created/);
+    return JSON.parse(readFileSync(process.env.GAM_WRITE_LOG!, "utf8").trim().split("\n").at(-1)!) as { id: string; status: string };
+  };
+
+  it("logs a booking GAM did not answer as unknown, so an undo does not claim nothing was created", async () => {
+    const c = await failedBooking(new Response("unavailable", { status: 503 }), ok({}));
+    expect(c.status).toBe("unknown");
+    await expect(planRevert(c.id)).rejects.toThrow(/unknown outcome/);
+  });
+
+  it("names what may be left when the clean-up failed too", async () => {
+    const c = await failedBooking(bad("Something new GAM refuses."), bad("Cannot delete."));
+    expect(c.status).toBe("failed");
+    await expect(planRevert(c.id)).rejects.toThrow(/may have left objects behind.*orders\/77/);
   });
 });
 

@@ -62,7 +62,7 @@ async function loadAdUnits(networkCode: string, refresh: boolean): Promise<AdUni
     specialAdUnit: u.explicitlyTargeted ?? false,
     hasChildren: u.hasChildren ?? false,
     ...(u.adUnitSizes?.length
-      ? { sizes: [...new Set(u.adUnitSizes.map((s) => `${s.size?.width}x${s.size?.height}${s.environmentType === "VIDEO_PLAYER" ? "v" : ""}`))] }
+      ? { sizes: [...new Set(u.adUnitSizes.map((s) => `${s.size?.width ? `${s.size.width}x${s.size.height}` : (s.size?.sizeType ?? "?")}${s.environmentType === "VIDEO_PLAYER" ? "v" : ""}`))] }
       : {}),
   }));
 

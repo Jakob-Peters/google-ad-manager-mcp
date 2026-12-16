@@ -45,6 +45,14 @@ describe("gam_forecast_availability handler (A9 contract + guards)", () => {
     });
   });
 
+  it("takes third-party segment ids with their licence suffix and refuses guessed ones", async () => {
+    route();
+    const args = { start_date: "now", end_date: "2999-12-31", sizes: [[300, 250]] };
+    await forecastAvailabilityTool.handler({ ...args, audience_segment_ids: ["123456789~direct"] });
+    expect(JSON.stringify(forecastBody())).toContain("networks/1111/audienceSegments/123456789\"");
+    await expect(forecastAvailabilityTool.handler({ ...args, audience_segment_ids: ["123"] })).rejects.toThrow(/Invalid audience segment/);
+  });
+
   it("share_pct forecasts a sponsorship as a daily percentage, never as a volume", async () => {
     vi.mocked(fetch).mockImplementation((url) =>
       Promise.resolve(new Response(isForecast(url) ? JSON.stringify({ availabilityForecastResult: { availableUnits: "900", matchedUnits: "1000", reservedUnits: "25" } }) : NETWORK_JSON, { status: 200 })),

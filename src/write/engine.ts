@@ -1,4 +1,4 @@
-import { restGet, restPatch, restPost } from "../gam/rest/client.js";
+import { restGet, restListAll, restPatch, restPost } from "../gam/rest/client.js";
 import { assertWritableNetwork, enabledSuites } from "./config.js";
 import { changeReport, createdFields, diff, diffAll, equal, holds, type FieldChange } from "./diff.js";
 import {
@@ -331,9 +331,8 @@ export async function plan(input: PlanInput): Promise<Plan> {
   if (input.operation === "delete" && before) {
     findings.warnings.push(`${resourceName} ("${String(before.displayName ?? "")}") will be DELETED for good; it cannot be restored (its last state stays in the write log).`);
     if (entity.key === "order") {
-      const res = (await restGet(`networks/${input.networkCode}/lineItems`, input.networkCode, { filter: `order = "${resourceName}"`, pageSize: 100 })) as { lineItems?: Array<{ name: string; displayName?: string }> };
-      const lis = res.lineItems ?? [];
-      if (lis.length) findings.warnings.push(`Its ${lis.length} line item(s) go with it: ${lis.map((l) => `${l.name} ("${l.displayName ?? ""}")`).join(", ")}.`);
+      const { items: lis, exhausted } = await restListAll<{ name: string; displayName?: string }>(`networks/${input.networkCode}/lineItems`, input.networkCode, "lineItems", { filter: `order = "${resourceName}"`, maxItems: 1000 });
+      if (lis.length) findings.warnings.push(`Its ${exhausted ? "" : "first "}${lis.length} line item(s) go with it: ${lis.map((l) => `${l.name} ("${l.displayName ?? ""}")`).join(", ")}.`);
     }
   }
   // an update is judged on the merged result: a partial targeting change keeps the sandbox ad unit
@@ -573,7 +572,11 @@ export async function planRevert(changeId: string): Promise<Plan> {
     const members = ((c.members as string[] | undefined) ?? []).slice().reverse();
     throw new Error(`${changeId} is a batch; revert its writes one by one, newest first: ${members.join(", ") || "(none was applied)"}.`);
   }
+  if (c.status === "unknown") {
+    throw new Error(`${changeId} has an unknown outcome (GAM did not answer). Find the object in GAM first; if it exists, plan its removal directly.`);
+  }
   if (c.entity === "booking") {
+    if (String(c.cleanup ?? "").startsWith("CLEANUP FAILED")) throw new Error(`${changeId} may have left objects behind. ${String(c.cleanup)}; plan the removal of what is there directly.`);
     if (c.status === "failed") throw new Error(`${changeId} created nothing that remains (${String(c.cleanup ?? "")}); there is nothing to revert.`);
     if (c.operation === "delete") throw new Error(`${changeId} deleted a booking; deleted objects cannot be restored.`);
     const removal = await planBookingRemoval(c);
@@ -593,9 +596,6 @@ export async function planRevert(changeId: string): Promise<Plan> {
     };
     append({ kind: "plan", at: new Date().toISOString(), ...planned });
     return planned;
-  }
-  if (c.status === "unknown") {
-    throw new Error(`${changeId} has an unknown outcome (GAM did not answer). Find the object in GAM first; if it exists, plan its removal directly.`);
   }
   if (c.status === "failed") throw new Error(`${changeId} changed nothing in GAM (${String(c.error).slice(0, 120)}); there is nothing to revert.`);
   if (c.status === "partial") {
