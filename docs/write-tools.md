@@ -56,6 +56,9 @@ A write GAM refuses is logged as `failed` (nothing changed); one that stops half
 | live stream | `activate`, `pause`, `pause_ads`, `refresh_playlists`, `archive` |
 | ad review center ad (id `"<ca-pub code>/<ad id>"`) | `block`, `allow`, `label` (options `add` / `remove`: label ids) |
 | suggested ad unit | `approve` |
+| audience segment | also `approve`, `reject`, `populate` |
+| pricing rule | also `enable_target_cpm` |
+| site | also `submit` |
 | everything generated | `activate`, `deactivate`, `archive`, `unarchive`, `delete` where GAM offers them |
 
 Actions that GAM runs as a long-running operation (ad review center) are waited for (up to 60 s) before the read-back.
@@ -130,7 +133,7 @@ Apply creates the order, then the line items; if one still fails, what was creat
 | `ad_review` | ad review center ad | built, **not verified**: the test network answers 500 (it serves no ads to review) |
 | `extras` | creative wrapper, suggested ad unit, partner | built, **not verified**: wrappers and suggestions are missing on test networks; partners cannot be created through the API, and the test network has none |
 
-Every write method in the REST API (rev 20261210) is covered. Suites past `campaign`, `key_values` and `creatives` are generated from the discovery document: create, patch and every batch action the resource offers, with the inverse each action has. A one-way action (`enable_target_cpm`) is undone by setting back the fields it changed.
+Every write method in the REST API (rev 20261210) is covered. Most objects outside `campaign`, `key_values`, `creatives`, `deals` and `ad_review`, and native styles and creative sets, are generated from the discovery document: create, patch and every batch action the resource offers, with the inverse each action has. A one-way action (`enable_target_cpm`) is undone by setting back the fields it changed.
 
 ## Limits found
 
@@ -182,7 +185,7 @@ Setting it up: create the sandbox ad unit once, prefix-named and in no tag (so i
 
 ## Known limitations
 
-Listed in the [changelog](../CHANGELOG.md) under 1.0.0, with what is planned for 1.0.x and 1.1.
+Listed in the [changelog](../CHANGELOG.md) under 1.0.0 (the place lookup was fixed in 1.2.0). What is planned: [roadmap](../ROADMAP.md).
 
 ## Testing
 

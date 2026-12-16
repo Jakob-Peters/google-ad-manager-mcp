@@ -15,11 +15,12 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white)](tsconfig.json)
 
 [**Quick start**](#quick-start) ·
-[**What's new**](#whats-new-in-v110) ·
+[**What's new**](#whats-new-in-v120) ·
 [**Skills**](#skills) ·
 [**Tools**](#tools) ·
 [**Why REST + SOAP**](#why-rest-and-soap) ·
 [**Deploy**](#remote-vercel) ·
+[**Roadmap**](#roadmap) ·
 [**Changelog**](CHANGELOG.md)
 
 </div>
@@ -140,7 +141,7 @@ Add to `claude_desktop_config.json`:
 
 ### Remote (Vercel)
 
-`vercel deploy --prod` serves the same tools at `https://<your-deployment>/mcp` over stateless Streamable HTTP, with an unauthenticated `/health`. Set the three `GOOGLE_*` variables on the project, plus one auth mode:
+`vercel deploy --prod` serves the same read tools at `https://<your-deployment>/mcp` over stateless Streamable HTTP, with an unauthenticated `/health`. Set the three `GOOGLE_*` variables on the project, plus one auth mode:
 
 <details>
 <summary><b>Shared token</b>: the simplest option</summary>
@@ -176,13 +177,13 @@ With neither set, the endpoint refuses every request.
 ```mermaid
 flowchart LR
     C["Claude / any MCP client"] -->|MCP| S["google-ad-manager-mcp<br/>55 read tools + 5 opt-in write tools"]
-    S -->|"most reads, all writes"| R["GAM REST API (beta)<br/>rev 20261210"]
+    S -->|"most reads, all writes"| R["GAM REST API<br/>rev 20261210"]
     S -->|"only the gaps"| P["GAM SOAP API<br/>v202608"]
     R --> G[("Your GAM network")]
     P --> G
 ```
 
-Google's new [Ad Manager REST API](https://developers.google.com/ad-manager/api/beta/reference/rest) (`admanager.googleapis.com/v1`) is still in beta and does not cover everything yet. As of discovery revision 20261210 it handles forecasting, creatives, proposals, users and yield groups, but a few things are still SOAP-only:
+Google's [Ad Manager REST API](https://developers.google.com/ad-manager/api/reference/rest) (`admanager.googleapis.com/v1`) is generally available since December 2026, but does not cover everything yet. As of discovery revision 20261210 it handles forecasting, creatives, proposals, users and yield groups, but a few things are still SOAP-only:
 
 - PQL, which also powers `gam_change_history`
 - ads.txt diagnostics
@@ -190,6 +191,8 @@ Google's new [Ad Manager REST API](https://developers.google.com/ad-manager/api/
 - forecasts and traffic data that target device categories: REST accepts the targeting but ignores it and returns run-of-network numbers
 
 So this server is a hybrid. REST is used wherever it covers the job, pinned to a discovery revision, and SOAP (`v202608`) fills the gaps.
+
+Google has [deprecated SOAP](https://developers.google.com/ad-manager/api/soap/deprecation): API clients new to it are blocked from 1 February 2027, and it shuts down on 1 March 2028. Until the items above move to REST, a setup that cannot use SOAP has everything except those.
 
 > [!IMPORTANT]
 > **The goal is REST-only.** As Google moves each remaining service to REST, the matching tool moves over and its SOAP code is deleted. A canary test (`npm run test:integration`) starts failing the day REST honours device categories, which is the signal to drop that fallback too.
@@ -372,7 +375,7 @@ Or copy them into a project's `.claude/skills/` to share them with a team throug
 
 See [`examples/`](examples) for what each skill returns, on a made-up network.
 
-Each skill has an `evals/` folder with test cases in the format `claude plugin eval` reads; the prompts are generic ("our largest site") so they run on any network.
+Each skill has an `evals/` folder with test cases in the format `claude plugin eval` reads; the prompts are generic ("our largest site") so they run on any network. The write evals need a test network and their placeholders filled in; `book-io` prices in DKK.
 
 ## Safety
 
@@ -400,12 +403,20 @@ Each skill has an `evals/` folder with test cases in the format `claude plugin e
 | `npm run typecheck` | TypeScript check |
 | `npm run dev` / `npm start` | Run the stdio server (tsx / built) |
 | `npx tsx scripts/smoke.ts <tool> '<json>'` | Call one tool against your live network |
-| `npm run sweep [-- --network <code>]` | Call every tool and `kind` against your network (read-only: 1 report job, 4 forecasts); fails on any unexpected error |
+| `npm run sweep [-- --network <code>]` | Call every tool and `kind` against your network (read-only: 1 to 3 report jobs, 4 forecasts); fails on any unexpected error |
 | `GAM_INTEGRATION=1 npm run test:integration` | Live REST canary (2 forecasts) |
 | `npm run pin-discovery` | Re-pin the REST discovery revision and regenerate the report catalog in `catalog/` |
 | `npm run extract-wsdl -- <Service>` | Write a WSDL type digest for a SOAP service to `catalog/wsdl/` |
 
 Every `Rest*` interface is checked against the pinned discovery schema in `npm test`, so a field that does not exist in the API fails the build.
+
+## Roadmap
+
+- **Several GAM networks from one server.** Today it is one network per instance, plus an optional test network; until then, add the server once per network.
+- **AdCP and AAMP**: translation layers so buyers' agents can book direct campaigns, with the publisher approving.
+- **REST only**, before Google shuts SOAP down on 1 March 2028.
+
+Details and the rest: [ROADMAP.md](ROADMAP.md). Wishes are welcome as [issues](https://github.com/Jakob-Peters/google-ad-manager-mcp/issues).
 
 ## Author
 
@@ -429,4 +440,4 @@ Found a bug or a tool that fights you? [Open an issue](https://github.com/Jakob-
 
 [MIT](LICENSE) © Jakob Peters
 
-Not affiliated with Google. Built against Google's official REST (beta) and SOAP APIs.
+Not affiliated with Google. Built against Google's official REST and SOAP APIs.

@@ -249,8 +249,8 @@ export const adReviewCenterTool = defineRestListTool<RestAdReviewCenterAd, Recor
     "their review state: ALLOWED / BLOCKED / UNREVIEWED, manual review statuses, product type and a preview " +
     "URL. Search by text on the ad or its destination URL, by buyer account, or by a time window. " +
     "OUTPUT: ad rows. WHEN TO USE: brand-safety questions — 'what ran on my sites', 'is this advertiser " +
-    "blocked', reviewing what needs a decision. READ-ONLY: allowing or blocking an ad is a write and is not " +
-    "exposed by this server.",
+    "blocked', reviewing what needs a decision. This tool only reads; allowing or blocking is done with " +
+    "gam_write_plan (suite ad_review, off by default).",
   inputSchema: {
     product: z.enum(PRODUCTS).optional().describe("Which web property to search. Default DISPLAY."),
     status: z.enum(["ALLOWED", "BLOCKED", "UNREVIEWED"]).optional().describe("Only ads with this review status: ALLOWED (explicitly allowed), BLOCKED (explicitly blocked), UNREVIEWED (serving by default, not yet reviewed). Applies only to properties without Manual Creative Review; on those, read manualReviewStatuses in the output."),

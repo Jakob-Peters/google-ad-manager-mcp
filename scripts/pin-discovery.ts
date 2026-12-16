@@ -10,7 +10,7 @@
  *   catalog/resources.json          — resource → methods index (reference)
  *
  * Re-run to refresh; diff catalog/pin.json revision to detect upstream changes
- * (the Beta ships ~2 breaking changes/quarter — see _notes/rest-vs-soap.md §5).
+ * (schemas can still change between revisions).
  */
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";

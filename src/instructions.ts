@@ -29,7 +29,7 @@ READING RESULTS:
 · \`defaults_applied\`, \`valueNotes\`, \`checks_skipped\` and \`note\` mean the server assumed, converted or could not do something. Read them and pass the caveat on. Silence means nothing was touched.
 · Rows with empty dimension values in reports are GAM's unattributed bucket — ordinary rows, NOT totals. Use the computed \`totals\` field for totals.
 
-COST: reports and forecasts are asynchronous jobs against a shared quota — they take seconds to minutes and are metered. Do not fire them speculatively or in loops; prefer one well-scoped call. Everything else is a cheap read.
+COST: reports and forecasts are asynchronous jobs against a shared quota — they take seconds to minutes and are metered. Do not fire them speculatively or in loops; prefer one well-scoped call. Everything else is a cheap read, except that gam_check_pacing and gam_diagnose_line_item may run one short report when GAM sends no delivery series.
 
 VOCABULARY: the GAM UI's words appear in tool descriptions — "Key-values" = gam_targeting_keys/values, "Traffic explorer" = gam_traffic_data, "Line items / Orders" (delivery progress) = pacing/diagnose, "Ad review center" = gam_ad_review_center. "Pricing rules" = gam_pricing_rules. Note that large parts of the GAM UI have no API at all (Billing, Payments, Optimization, Protections, inventory rules) — if asked for those, say they are not available through the API rather than substituting something else.
 

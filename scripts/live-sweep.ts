@@ -3,7 +3,7 @@
  * network, read-only. Answers "does each tool still work against today's API?"
  * after a discovery re-pin or SOAP bump.
  *
- *   npm run sweep                       # production (1 report job + 4 forecasts)
+ *   npm run sweep                       # production (1 to 3 report jobs + 4 forecasts)
  *   npm run sweep -- --network <test-network-code>   # test network (non-360 gaps expected)
  *
  * Ids are resolved live first (a delivering line item, its order, an ad unit,

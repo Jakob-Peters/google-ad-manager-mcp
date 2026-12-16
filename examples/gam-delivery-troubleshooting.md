@@ -24,4 +24,4 @@ How I checked: listed all 214 delivering Standard line items, screened delivered
 ### Should catch up (watch only)
 Sunrise Bakery, Metro Pharmacy, Harbour Ferries, North Coast Tourism, Elmwood School, Valley Insurance.
 
-**Skipped:** the 58 sponsorships (daily share-of-voice goals, no impression goal); 7-day delivery series (GAM does not return them for Standard line items).
+**Skipped:** the 58 sponsorships (daily share-of-voice goals, no impression goal).

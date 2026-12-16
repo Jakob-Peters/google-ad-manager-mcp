@@ -17,7 +17,7 @@ import { allowedNetworkCodes, getNetworkCode, getTestNetworkCode } from "../conf
  *                                     Default: the suites verified so far.
  *   GAM_WRITE_LOG=path|off          — the append-only plan/change log that
  *                                     rollback reads. Default .gam-write-log.jsonl
- *                                     in the repo root (gitignored). off = kept in
+ *                                     in the working directory (gitignored). off = kept in
  *                                     memory only: undo works until the server stops.
  *   GAM_WRITE_CONFIRM=client|none   — client (default): every apply is confirmed
  *                                     by the user in the client's dialog. none: no

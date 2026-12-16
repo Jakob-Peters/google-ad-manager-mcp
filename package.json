@@ -23,7 +23,7 @@
     "test:integration": "vitest run tests/integration"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.24.3",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "google-auth-library": "^10.3.0",
     "jose": "^6.2.10",
     "xml2js": "^0.6.2",

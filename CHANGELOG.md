@@ -19,17 +19,20 @@ Changes to the tools, their inputs and outputs, and their behaviour.
 ### Changed
 - `gam_geo_lookup` always reads GAM's own list. The bundled file for Denmark, Sweden and Norway is gone: it was out of date, and its partial matches could hide the right place elsewhere. The `live` input, `source` and `canonical` are removed; every row has `targetable` and `parentGeoIds`.
 - Reports return `DATE` and `WEEK` as `2026-11-23` (was `20261123`) and `MONTH_YEAR` as `2026-11` (was `1522`, months since 1900).
-- The goal of a SPONSORSHIP, NETWORK or HOUSE line item is returned as `sharePct` and `shareOf` instead of `units`, which read as "100 impressions".
-- `gam_get_line_item`: `deliveryRateType` and `frequencyCaps` moved into `deliverySettings`; `gam_pricing_rules`: `otherTargeting.customTargeting` is now `otherTargeting.keyValues`.
+- The goal of a SPONSORSHIP, NETWORK or HOUSE line item is returned as `sharePct` and `shareOf` instead of `units`, which read as "100 impressions" (`goalSharePct` in `gam_diagnose_order`).
+- `gam_get_line_item`: `deliveryRateType` is now `deliverySettings.deliveryRate`, and `frequencyCaps` is `deliverySettings.frequencyCaps` (left out when there are none).
+- `gam_pricing_rules`, under `otherTargeting`: `customTargeting` is now `keyValues`, `technologyTargeting.deviceCategoryTargeting` is `devices` and `requestPlatformTargeting` is `platforms`.
+- A parameter a tool does not know is refused. It was dropped silently, so a report with a misspelled `where` returned unfiltered numbers.
+- Lists that continue with `page_token` no longer return `offset` and `nextOffset`, which those tools do not accept.
+- Dependencies updated for security, among them the MCP SDK (1.32.2: token audience checks, request size limits).
+- README: REST is generally available, and Google shuts SOAP down on 1 March 2028. New: [ROADMAP.md](ROADMAP.md).
 
 ### Fixed
 - `gam_geo_lookup` puts exact names first ("Essen" started with Hessen) and finds names written with accents (São Paulo, Zürich, Næstved).
 - The 7-day delivery series was missing on lifetime-goal line items: GAM leaves it out, so `gam_check_pacing` and `gam_diagnose_line_item` now take it from a report.
 - `gam_forecast_availability` with `line_item_type: SPONSORSHIP` always failed: it sent a lifetime volume where GAM takes a daily percentage.
-- Lists that continue with `page_token` no longer return `offset` and `nextOffset`, which those tools do not accept.
 - An order without an external id no longer shows `externalOrderId: 0`.
 - The last page of a list read with `page_token` no longer says `truncated`.
-- A parameter a tool does not know is refused. It was dropped silently, so a report with a misspelled `where` returned unfiltered numbers.
 - The hint on an incompatible report names the usual cause (ad requests or fill with an advertiser, order or line item field) instead of an option the tool does not have.
 - `gam_pql_query` says which tables disclose their columns, and lists known columns for 13 more.
 - The delivery skill lists live line items by type, instead of tens of thousands of header-bidding items.

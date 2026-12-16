@@ -72,7 +72,7 @@ export const writePlanTool = defineTool({
     operation: z.enum(OPERATIONS).describe("What to do."),
     id: z.string().regex(/^\d+(\/\d+)?$/).optional().describe("The object's id (all operations except create). Line item creatives: \"<line item id>/<creative id>\"."),
     fields: z.record(z.unknown()).optional().describe("create: the full new object. update: only the fields that change. booking: {order: {...}, lineItems: [{...}, ...]} (line items without 'order')."),
-    options: z.record(z.unknown()).optional().describe("Action options: allowOverbook, skipInventoryCheck (submit, approve, reserve), withoutReservation: true (submit, approve, disapprove, retract without touching reservations). booking: dry_run: true runs every check (GAM's forecast per line item included) and returns problems, warnings and availability without planning anything, also before the advertiser exists."),
+    options: z.record(z.unknown()).optional().describe("Action options: allowOverbook (submit, approve, reserve), skipInventoryCheck (submit, approve), withoutReservation: true (submit, approve, disapprove, retract without touching reservations). booking: dry_run: true runs every check (GAM's forecast per line item included) and returns problems, warnings and availability without planning anything, also before the advertiser exists."),
     network_code: z.string().optional().describe("Default: the first network in GAM_WRITE_NETWORKS (the test network)."),
   },
   handler: async (args) => {

@@ -6,7 +6,7 @@ The write tools change a live ad server, so they were tested end to end before r
 
 | | |
 |---|---|
-| Unit tests | 469, all passing (`npm test`) |
+| Unit tests | 469, all passing (`npm test`); 479 in 1.2.0 |
 | Agent runs, IO stress test | 172 (three rounds: 79 + 79 + 14) |
 | Agent runs, skill evals (with and without the skills) | 16 |
 | Grading checks | 1,267, of which 1,230 passed |

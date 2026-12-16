@@ -131,7 +131,7 @@ export const adUnitTreeTool = defineTool({
     if (search) rows = rows.filter((r) => adUnitMatches(r, search));
     const size = args.size as string | undefined;
     if (size) rows = rows.filter((r) => r.sizes?.includes(size));
-    // a typo ("folketiende.dk") finds nothing: name the closest units instead of an empty list
+    // a typo ("exmaple.com") finds nothing: name the closest units instead of an empty list
     const suggestions = search && !rows.length
       ? cache.rows
           .map((r) => ({ r, d: Math.min(distance(search, (r.name ?? "").toLowerCase()), distance(search, (r.code ?? "").toLowerCase())) }))

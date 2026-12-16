@@ -19,3 +19,6 @@ dist/
 # Vercel
 .vercel
 .gam-write-log.jsonl
+
+# private working notes for Claude Code
+CLAUDE.md
