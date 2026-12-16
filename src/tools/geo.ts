@@ -50,8 +50,8 @@ export const geoLookupTool = defineTool({
     "MODE: read-only. UI: geo targeting picker. Look up Google Ad Manager geo criteria IDs for geo targeting (forecasts, line items): " +
     "countries, regions, municipalities, cities, districts, postal codes. Countries covered by the bundled offline pack (data/geo-nordic.json: Denmark, Sweden, Norway) " +
     "answer instantly from it; any other country is looked up live automatically (pass a country_code outside " +
-    "the pack, or live=true, to force it). IMPORTANT: names are ENGLISH ('Copenhagen', " +
-    "not 'København'). " +
+    "the pack, or live=true, to force it). IMPORTANT: names are ENGLISH; Nordic letters are " +
+    "matched too ('Næstved', 'Århus', 'København'). " +
     "OUTPUT: per search term, matches with {id, name, type, countryCode} plus canonical (offline pack) or parentGeoIds and " +
     "targetable (live API), and the source that answered it — pass ids into forecast geo targeting. " +
     "WHEN TO USE: before any geo-targeted forecast; to resolve a location name to its GAM criteria id.",
@@ -87,17 +87,17 @@ export const geoLookupTool = defineTool({
     const targets = loadGeoTargets();
 
     const offline = searches.map((term) => {
-      const needle = term.toLowerCase();
+      const needle = fold(term);
       const matches = targets.filter(
         (t) =>
-          t.name.toLowerCase().includes(needle) &&
+          fold(t.name).includes(needle) &&
           (!type || normalizeType(t.type) === normalizeType(type)) &&
           (!countryCode || t.countryCode === countryCode),
       );
       // exact name matches first, then shorter names (more specific search UX)
       matches.sort((a, b) => {
-        const aExact = a.name.toLowerCase() === needle ? 0 : 1;
-        const bExact = b.name.toLowerCase() === needle ? 0 : 1;
+        const aExact = fold(a.name) === needle ? 0 : 1;
+        const bExact = fold(b.name) === needle ? 0 : 1;
         return aExact - bExact || a.name.length - b.name.length;
       });
       return { search: term, ...page(matches, { limit, total: matches.length }), source: "offline_pack" as const };
@@ -163,6 +163,14 @@ export const geoLookupTool = defineTool({
     };
   },
 });
+
+const LOCAL_NAMES: Record<string, string> = { kobenhavn: "copenhagen", goteborg: "gothenburg" };
+
+/** Google spells Nordic names without their letters, and not consistently: Naestved, Sonderborg, Aarhus. Both sides are folded to one form. */
+function fold(value: string): string {
+  const f = value.toLowerCase().replace(/æ/g, "ae").replace(/ø/g, "o").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/aa/g, "a");
+  return LOCAL_NAMES[f] ?? f;
+}
 
 /**
  * The two sources use different type vocabularies — the offline pack is title

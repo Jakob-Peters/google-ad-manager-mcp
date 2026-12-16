@@ -10,6 +10,8 @@ Changes to the tools, their inputs and outputs, and their behaviour.
 - `gam_forecast_availability` forecasts a share of voice (`share_pct`) and says how many impressions it comes to.
 - `gam_check_pacing` shows `neededPerDay` next to `recentPerDay`.
 - `gam_pricing_rules` names the key-values, devices and platforms a rule targets.
+- `gam_geo_lookup` finds Nordic names written with æ, ø, å, ä and ö.
+- gam-booking: house sizes per format from the GAM profile or recent line items, a working video line item, postal codes, late and follow-up IOs.
 - Plans refuse a share-of-voice goal above 100, an automatic extension over 7 days and a limit on a CPD line item, and say why.
 - Skills: setup settles exclusions and non-paid campaigns before it measures levels; the breakage check asks the user to look in their own change log before it calls a drop an outage; the pricing review asks about rates that look like typing errors; booking lists every delivery setting and says how to split a budget or volume over geos, sizes and prices.
 
