@@ -7,7 +7,8 @@ vi.mock("../../src/gam/auth.js", () => ({
 process.env.GOOGLE_AD_MANAGER_NETWORK_CODE = "1111";
 
 // SOAP path — still live for device-category forecasts (REST ignores them; see src/gam/rest/forecast.ts)
-const { buildAvailabilityForecastXml, healTargeting, getAvailabilityForecast, isPastDate } = await import(
+const { isPastDate } = await import("../../src/gam/forecast-shared.js");
+const { buildAvailabilityForecastXml, healTargeting, getAvailabilityForecast } = await import(
   "../../src/gam/soap/forecast.js"
 );
 

@@ -17,7 +17,6 @@ export interface RestListOptions {
   orderBy?: string;
   pageSize?: number;
   pageToken?: string;
-  skip?: number;
   /** Extra query params, e.g. { $fields: "totalSize,lineItems" } */
   params?: Record<string, string>;
 }
@@ -93,7 +92,6 @@ export async function restGet(path: string, networkCode: string, options: RestLi
   if (options.orderBy) url.searchParams.set("orderBy", options.orderBy);
   if (options.pageSize) url.searchParams.set("pageSize", String(Math.min(options.pageSize, 1000)));
   if (options.pageToken) url.searchParams.set("pageToken", options.pageToken);
-  if (options.skip) url.searchParams.set("skip", String(options.skip));
   for (const [k, v] of Object.entries(options.params ?? {})) url.searchParams.set(k, v);
   return queueFor(networkCode).add(() => doFetch(url.toString(), { method: "GET" }, `GET ${path}`), `GET ${path}`);
 }
@@ -147,9 +145,6 @@ export async function restListAll<T>(
       ...options,
       pageSize,
       pageToken,
-      // skip is an offset into the filtered set — resend it with a pageToken and
-      // every subsequent page silently drops another `skip` records (AIP-158).
-      skip: pageToken ? undefined : options.skip,
       params: { $fields: `nextPageToken,totalSize,${itemsKey}`, ...(options.params ?? {}) },
     })) as Record<string, unknown>;
     const batch = (response[itemsKey] as T[] | undefined) ?? [];

@@ -1,6 +1,6 @@
 /**
  * Output shaping shared by every tool:
- * - Money converted EXACTLY ONCE — REST {units,nanos} and SOAP micros → {amount, currency}
+ * - Money converted EXACTLY ONCE — REST {units,nanos} → {amount, currency}
  * - GAM SOAP DateTime structs → unambiguous 'YYYY-MM-DDTHH:mm:ss <tz>' strings
  * - Pagination envelopes with honest totals + truncation flags
  */
@@ -21,14 +21,6 @@ export function moneyFromRest(value: unknown): Money | undefined {
     amount: roundMoney(units + nanos / 1e9),
     currency: v.currencyCode ?? "",
   };
-}
-
-/** SOAP Money: { currencyCode, microAmount } — micros = 1/1,000,000. */
-export function moneyFromMicros(currencyCode: string | undefined, microAmount: string | number | undefined): Money | undefined {
-  if (microAmount === undefined || microAmount === null) return undefined;
-  const micros = typeof microAmount === "string" ? Number(microAmount) : microAmount;
-  if (!Number.isFinite(micros)) return undefined;
-  return { amount: roundMoney(micros / 1e6), currency: currencyCode ?? "" };
 }
 
 /** Round to 6 decimals — kills float noise without losing micro precision
@@ -112,7 +104,6 @@ export interface Capped<T> {
  * a payload comes to claim 12 and ship 10: the reader reports the array and is
  * wrong, with nothing in-band to catch it. `page()` already encodes this for
  * paged lists — this is the same invariant for the ones that aren't paged.
- * Raw `.slice(0,` is banned in src/tools; see tests/unit/no-silent-caps.test.ts.
  */
 export function capped<T>(rows: T[], limit: number, label: string): Capped<T> {
   if (rows.length <= limit) return { items: rows, truncated: false };
@@ -148,17 +139,14 @@ export const VIEWABLE_UNAVAILABLE_NOTE =
 export function deliveredBlock(
   stats: DeliveredStats | undefined,
   goalUnitType?: string,
-): { block: Record<string, number | undefined>; viewableOmitted: boolean } {
+): Record<string, number | undefined> {
   const viewable = toNum(stats?.viewableImpressionsDelivered);
   // a 0 is real when viewability IS the goal — it means nothing viewable yet
   const informative = (viewable ?? 0) > 0 || goalUnitType === "VIEWABLE_IMPRESSIONS";
   return {
-    block: {
-      impressions: toNum(stats?.impressionsDelivered),
-      clicks: toNum(stats?.clicksDelivered),
-      ...(informative ? { viewableImpressions: viewable } : {}),
-    },
-    viewableOmitted: !informative,
+    impressions: toNum(stats?.impressionsDelivered),
+    clicks: toNum(stats?.clicksDelivered),
+    ...(informative ? { viewableImpressions: viewable } : {}),
   };
 }
 
@@ -177,12 +165,7 @@ const PATH_MAX_DEPTH = 10;
 /**
  * The ONE renderer for hierarchy paths.
  *
- * There were four, and they disagreed on the same ad unit: the tree included
- * the network root and the detail tool did not, while suggested-ad-units
- * labelled segments by adUnitCode instead of displayName and so rooted its
- * paths on the network code. Any join on path across tools failed silently.
- *
- * The canon is GAM's OWN convention — the one `AdUnit.parentPath` uses:
+ * A second renderer breaks joins on path across tools. The canon is GAM's OWN convention — the one `AdUnit.parentPath` uses:
  * ancestors below the network's effective root ad unit, labelled by display
  * name, falling back to code then id. The root is dropped because it is the
  * same for every unit in the network and so carries no information.

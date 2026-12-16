@@ -4,10 +4,8 @@ import {
   getAvailabilityForecast,
   getAvailabilityForecastById,
   getDeliveryForecastByIds,
-  isPastDate,
-  type ForecastTargetingInput,
 } from "../gam/rest/forecast.js";
-import type { AvailabilityForecastResult } from "../gam/rest/forecast.js";
+import { isPastDate, type AvailabilityForecastResult, type ForecastTargetingInput } from "../gam/forecast-shared.js";
 import { networkMeta } from "../gam/network-meta.js";
 import { restGet } from "../gam/rest/client.js";
 import { defineTool } from "./registry.js";

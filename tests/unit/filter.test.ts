@@ -56,7 +56,4 @@ describe("AIP-160 filter builder", () => {
     );
   });
 
-  it("negates with NOT", () => {
-    expect(not(cond("archived", "=", true))).toBe("NOT (archived = true)");
-  });
 });

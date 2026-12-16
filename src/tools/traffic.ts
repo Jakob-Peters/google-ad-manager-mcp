@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { assertAllowedNetwork, getNetworkCode } from "../config.js";
 import { networkMeta } from "../gam/network-meta.js";
-import { getTrafficData, type ForecastTargetingInput } from "../gam/rest/forecast.js";
+import { getTrafficData } from "../gam/rest/forecast.js";
+import type { ForecastTargetingInput } from "../gam/forecast-shared.js";
 import { defineTool } from "./registry.js";
 
 /**

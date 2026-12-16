@@ -48,6 +48,3 @@ export function creativeFlagMeaning(lineItemType: string | undefined): FlagMeani
   const reason = lineItemType ? CREATIVE_FLAG_NOT_MEANINGFUL[lineItemType] : undefined;
   return reason ? { meaningful: false, reason } : { meaningful: true };
 }
-
-/** Types on which `missingCreatives` is uninformative — for filters and counts. */
-export const CREATIVE_FLAG_EXEMPT_TYPES = Object.freeze(Object.keys(CREATIVE_FLAG_NOT_MEANINGFUL));

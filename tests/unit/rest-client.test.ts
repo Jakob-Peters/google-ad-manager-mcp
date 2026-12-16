@@ -65,18 +65,6 @@ describe("REST client", () => {
     expect(exhausted).toBe(false);
   });
 
-  it("sends skip only on the first page, never alongside a pageToken", async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(jsonResponse({ lineItems: [{ n: 1 }], nextPageToken: "t2" }))
-      .mockResolvedValueOnce(jsonResponse({ lineItems: [{ n: 2 }] }));
-    await restListAll("networks/1111/lineItems", "1111", "lineItems", { maxItems: 10, skip: 5 });
-    const firstUrl = new URL(String(vi.mocked(fetch).mock.calls[0]![0]));
-    const secondUrl = new URL(String(vi.mocked(fetch).mock.calls[1]![0]));
-    expect(firstUrl.searchParams.get("skip")).toBe("5");
-    expect(secondUrl.searchParams.get("skip")).toBeNull();
-    expect(secondUrl.searchParams.get("pageToken")).toBe("t2");
-  });
-
   it("extracts ids from resource names", () => {
     expect(idFromResourceName("networks/1111/adUnits/100003")).toBe("100003");
     expect(idFromResourceName(undefined)).toBeUndefined();

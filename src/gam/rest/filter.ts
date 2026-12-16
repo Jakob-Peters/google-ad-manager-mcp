@@ -14,12 +14,6 @@ export type FilterOp = "=" | "!=" | "<" | ">" | "<=" | ">=" | ":";
 
 export type FilterValue = string | number | boolean;
 
-export interface Condition {
-  field: string;
-  op: FilterOp;
-  value: FilterValue;
-}
-
 const FIELD_RE = /^[A-Za-z][A-Za-z0-9_.]*$/;
 
 function assertField(field: string): void {
@@ -65,10 +59,6 @@ export function or(...parts: Array<string | undefined>): string {
   if (real.length === 0) return "";
   if (real.length === 1) return real[0] as string;
   return real.map((p) => `(${p})`).join(" OR ");
-}
-
-export function not(part: string): string {
-  return part.trim() ? `NOT (${part})` : "";
 }
 
 /** field = A OR field = B OR ... (the AIP-160 stand-in for IN). */

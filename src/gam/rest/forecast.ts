@@ -2,6 +2,11 @@ import { restGet, restPost } from "./client.js";
 import { GamError } from "../errors.js";
 import { log } from "../../log.js";
 import * as soapForecast from "../soap/forecast.js";
+import {
+  DEVICE_CATEGORY_IDS, MAX_HEAL_RETRIES, isTodayOrNow, parseIsoDate, seriesTotals,
+  type AvailabilityForecastParams, type AvailabilityForecastResult, type CustomCriteriaInput, type ForecastTargetingInput,
+  type RemovedTargeting, type TrafficDataResult, type TrafficSeries, type Ymd,
+} from "../forecast-shared.js";
 
 /**
  * Forecasting over REST (discovery rev 20261203): networks:runAvailabilityForecast,
@@ -28,110 +33,7 @@ import * as soapForecast from "../soap/forecast.js";
  * canary that fails once REST starts honouring it.
  */
 
-/**
- * GAM global device-category ids — LIVE-VERIFIED 2026-08-24 against
- * networks/{code}/deviceCategories:
- *   30000 Desktop · 30001 Smartphone · 30002 Tablet · 30003 Feature Phone · 30004 Connected TV
- */
-const DEVICE_CATEGORY_IDS: Record<string, number> = {
-  DESKTOP: 30000,
-  SMARTPHONE: 30001,
-  MOBILE: 30001, // alias kept for callers using the old name
-  TABLET: 30002,
-  FEATURE_PHONE: 30003,
-  CONNECTED_TV: 30004,
-};
-
-export interface CustomCriteriaInput {
-  keyId: number;
-  valueIds: number[];
-  operator?: "IS" | "IS_NOT";
-}
-
-export interface ForecastTargetingInput {
-  targetedAdUnitIds?: string[];
-  excludedAdUnitIds?: string[];
-  targetedPlacementIds?: string[];
-  geoTargetedLocationIds?: number[];
-  geoExcludedLocationIds?: number[];
-  customTargeting?: CustomCriteriaInput[];
-  audienceSegmentIds?: string[];
-  deviceCategories?: Array<"DESKTOP" | "SMARTPHONE" | "MOBILE" | "TABLET" | "FEATURE_PHONE" | "CONNECTED_TV">;
-}
-
-export interface AvailabilityForecastParams {
-  /** "YYYY-MM-DD" or "now" — today (in the network TZ) starts a few minutes from now. */
-  startDate: string;
-  /** "YYYY-MM-DD" (inclusive; ends 23:59:59 network TZ). */
-  endDate: string;
-  sizes: Array<[number, number]>;
-  /** Omit for a max-availability forecast. */
-  goalImpressions?: number;
-  frequencyCap?: { maxImpressions: number; timeUnit: "HOUR" | "DAY" | "WEEK" | "MONTH" | "LIFETIME"; numTimeUnits?: number };
-  targeting: ForecastTargetingInput;
-  lineItemType?: "STANDARD" | "SPONSORSHIP";
-  /** SPONSORSHIP only: its goal is a daily percentage of the matching impressions. */
-  sharePct?: number;
-  includeContendingLineItems?: boolean;
-  includeTargetingCriteriaBreakdown?: boolean;
-  /** Adds a per-size breakdown (one ForecastBreakdownTarget per creative size). */
-  perSizeBreakdown?: boolean;
-  /** Network (Olson) time zone id, e.g. Europe/Berlin — from gam_network_info. */
-  timeZoneId: string;
-  networkCode: string;
-}
-
-export interface RemovedTargeting {
-  kind: "customTargetingValue" | "geoLocation" | "adUnitAncestorConflict" | "audienceSegment";
-  detail: string;
-}
-
-export interface AvailabilityForecastResult {
-  unitType?: string;
-  availableUnits?: number;
-  deliveredUnits?: number;
-  matchedUnits?: number;
-  possibleUnits?: number;
-  reservedUnits?: number;
-  goal?: { requestedImpressions: number; achievable: boolean; shortfall: number };
-  /** The same forecast in other units — REST adds VIEWABLE_IMPRESSIONS, which SOAP never returned. */
-  alternativeUnitTypes?: Array<{ unitType?: string; availableUnits?: number; matchedUnits?: number; possibleUnits?: number }>;
-  contendingLineItems?: { count: number; top: Array<{ lineItemId: number; contendingImpressions: number }> };
-  targetingCriteriaBreakdowns?: Array<{
-    dimension?: string;
-    criteriaId?: number;
-    criteriaName?: string;
-    excluded?: boolean;
-    availableUnits?: number;
-    matchedUnits?: number;
-  }>;
-  sizeBreakdowns?: Array<{ name: string; matched?: number; available?: number; possible?: number }>;
-  selfHealed?: { retries: number; removed: RemovedTargeting[] };
-  targetingCriteriaBreakdownsTruncated?: { shown: number; total: number };
-  note?: string;
-}
-
 // ---------- dates ----------
-
-interface Ymd {
-  year: number;
-  month: number;
-  day: number;
-}
-
-function todayInTz(timeZoneId: string): Ymd {
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: timeZoneId, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(
-    new Date(),
-  );
-  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
-  return { year: get("year"), month: get("month"), day: get("day") };
-}
-
-function parseIsoDate(value: string): Ymd {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-  if (!match) throw new Error(`Invalid date "${value}" — expected YYYY-MM-DD or "now"`);
-  return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
-}
 
 /** Wall-clock time in `timeZoneId` → RFC 3339 UTC. Two passes settle DST edges. */
 export function zonedToUtc(d: Ymd, h: number, m: number, s: number, timeZoneId: string): string {
@@ -153,20 +55,6 @@ export function zonedToUtc(d: Ymd, h: number, m: number, s: number, timeZoneId: 
   let utc = wall - offsetAt(wall);
   utc = wall - offsetAt(utc);
   return new Date(utc).toISOString().replace(".000Z", "Z");
-}
-
-export function isPastDate(startDate: string, timeZoneId: string): boolean {
-  if (startDate === "now") return false;
-  const s = parseIsoDate(startDate);
-  const t = todayInTz(timeZoneId);
-  return s.year < t.year || (s.year === t.year && (s.month < t.month || (s.month === t.month && s.day < t.day)));
-}
-
-function isTodayOrNow(startDate: string, timeZoneId: string): boolean {
-  if (startDate === "now") return true;
-  const s = parseIsoDate(startDate);
-  const t = todayInTz(timeZoneId);
-  return s.year === t.year && s.month === t.month && s.day === t.day;
 }
 
 /** REST has no IMMEDIATELY start type; a start a few minutes ahead is what the UI sends. */
@@ -451,15 +339,12 @@ export function parseAvailability(raw: RawAvailability | undefined, goalImpressi
 
 // ---------- public API ----------
 
-const MAX_HEAL_RETRIES = 5;
-
 const SOAP_NOTE =
   "device categories were targeted, so this ran on the SOAP forecast (the REST forecast ignores device targeting) — no viewable-impressions alternative is available on that path";
 
 export async function getAvailabilityForecast(params: AvailabilityForecastParams): Promise<AvailabilityForecastResult> {
   if (params.targeting.deviceCategories?.length) {
-    const { requestId: _requestId, ...viaSoap } = await soapForecast.getAvailabilityForecast(params);
-    return { ...viaSoap, note: SOAP_NOTE };
+    return { ...(await soapForecast.getAvailabilityForecast(params)), note: SOAP_NOTE };
   }
   let targeting = params.targeting;
   const removed: RemovedTargeting[] = [];
@@ -551,24 +436,6 @@ export async function getDeliveryForecastByIds(
 
 // ---------- traffic data ----------
 
-export interface TrafficSeries {
-  startDate?: string;
-  endDate?: string;
-  /** positional daily values from startDate; null = GAM sent something unparseable */
-  values: Array<number | null>;
-  total?: number;
-  dailyAverage?: number;
-  unparsedDays?: number;
-}
-
-export interface TrafficDataResult {
-  historical?: TrafficSeries;
-  forecasted?: TrafficSeries;
-  forecastedAssigned?: TrafficSeries;
-  overallDateRange?: { startDate?: string; endDate?: string };
-  note?: string;
-}
-
 type RawDate = { year?: number; month?: number; day?: number } | undefined;
 type RawRange = { startDate?: RawDate; endDate?: RawDate } | undefined;
 
@@ -585,17 +452,11 @@ export function parseSeries(raw: { timeSeriesDateRange?: RawRange; values?: stri
   // values[] is positional (day N from startDate) — never drop an unparseable
   // entry or every later day shifts; emit null and flag it instead.
   const values = (raw.values ?? []).map((v) => n(v) ?? null);
-  const usable = values.filter((x): x is number => x !== null);
-  const total = usable.reduce((a, b) => a + b, 0);
-  const unparsed = values.length - usable.length;
   return {
     startDate: isoDate(raw.timeSeriesDateRange?.startDate),
     endDate: isoDate(raw.timeSeriesDateRange?.endDate),
     values,
-    // an empty series must not report a confident 0 — that reads as "nothing sold"
-    total: usable.length ? total : undefined,
-    dailyAverage: usable.length ? Math.round(total / usable.length) : undefined,
-    ...(unparsed > 0 ? { unparsedDays: unparsed } : {}),
+    ...seriesTotals(values),
   };
 }
 
@@ -607,8 +468,7 @@ export async function getTrafficData(params: {
   networkCode: string;
 }): Promise<TrafficDataResult> {
   if (params.targeting.deviceCategories?.length) {
-    const { requestId: _requestId, ...viaSoap } = await soapForecast.getTrafficData(params);
-    return { ...viaSoap, note: "device categories were targeted, so this ran on SOAP (REST traffic data ignores device targeting)" };
+    return { ...(await soapForecast.getTrafficData(params)), note: "device categories were targeted, so this ran on SOAP (REST traffic data ignores device targeting)" };
   }
   const response = (await restPost(`networks/${params.networkCode}:runTrafficData`, params.networkCode, {
     targeting: targetingBody(params.targeting, params.networkCode),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isoFromSoapDateTime, moneyFromMicros, moneyFromRest, page, deliveredBlock, capped, deliverySeriesDates, formatDateInZone} from "../../src/gam/shape.js";
+import { isoFromSoapDateTime, moneyFromRest, page, deliveredBlock, capped, deliverySeriesDates, formatDateInZone} from "../../src/gam/shape.js";
 
 describe("money shaping — converted exactly once", () => {
   it("REST {units, nanos} → amount", () => {
@@ -14,12 +14,6 @@ describe("money shaping — converted exactly once", () => {
   it("REST money handles absent value", () => {
     expect(moneyFromRest(undefined)).toBeUndefined();
     expect(moneyFromRest({})).toBeUndefined();
-  });
-
-  it("SOAP micros → amount (÷1e6 exactly once)", () => {
-    expect(moneyFromMicros("EUR", "45000000")).toEqual({ amount: 45, currency: "EUR" });
-    expect(moneyFromMicros("EUR", 1_250_000)).toEqual({ amount: 1.25, currency: "EUR" });
-    expect(moneyFromMicros("EUR", undefined)).toBeUndefined();
   });
 });
 
@@ -72,8 +66,8 @@ describe("page envelope — honest totals + truncation", () => {
   });
 
   it("keeps micro precision on money (6dp) instead of rounding to cents", () => {
-    expect(moneyFromMicros("EUR", 4500)).toEqual({ amount: 0.0045, currency: "EUR" });
-    expect(moneyFromMicros("EUR", 1_234_567)).toEqual({ amount: 1.234567, currency: "EUR" });
+    expect(moneyFromRest({ currencyCode: "EUR", nanos: 4_500_000 })).toEqual({ amount: 0.0045, currency: "EUR" });
+    expect(moneyFromRest({ currencyCode: "EUR", units: 1, nanos: 234_567_000 })).toEqual({ amount: 1.234567, currency: "EUR" });
   });
 
   it("is clean when everything fit", () => {
@@ -88,31 +82,28 @@ describe("deliveredBlock", () => {
     // live shape: a CPM reservation with 3.2M impressions and a hard 0 viewable.
     // Emitting that 0 makes an agent report 0% viewability, which is false —
     // the counter simply is not measured on this line item.
-    const { block, viewableOmitted } = deliveredBlock(
+    const block = deliveredBlock(
       { impressionsDelivered: "3214383", clicksDelivered: "20003", viewableImpressionsDelivered: "0" },
       "CLICKS",
     );
     expect(block).toEqual({ impressions: 3214383, clicks: 20003 });
     expect("viewableImpressions" in block).toBe(false);
-    expect(viewableOmitted).toBe(true);
   });
 
   it("keeps a populated viewable counter (AdX / VCPM)", () => {
-    const { block, viewableOmitted } = deliveredBlock(
+    const block = deliveredBlock(
       { impressionsDelivered: "82000", clicksDelivered: "33", viewableImpressionsDelivered: "49100" },
       "VIEWABLE_IMPRESSIONS",
     );
     expect(block.viewableImpressions).toBe(49100);
-    expect(viewableOmitted).toBe(false);
   });
 
   it("keeps a ZERO viewable counter when viewability IS the goal — there it means 'none yet'", () => {
-    const { block, viewableOmitted } = deliveredBlock(
+    const block = deliveredBlock(
       { impressionsDelivered: "500", viewableImpressionsDelivered: "0" },
       "VIEWABLE_IMPRESSIONS",
     );
     expect(block.viewableImpressions).toBe(0);
-    expect(viewableOmitted).toBe(false);
   });
 });
 

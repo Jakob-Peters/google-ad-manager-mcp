@@ -44,7 +44,6 @@ export interface RunReportSpec {
   dimensions: string[];
   metrics: string[];
   dateRange: ReportDateRange;
-  displayName?: string;
   /** Stable label for the derived scratch name — must NOT vary per run. */
   displayLabel?: string;
   /** ReportDefinition.filters, already built (see report-filter.ts). */
@@ -219,7 +218,7 @@ function decodeValue(
 
 async function pollRunOperation(operationName: string, networkCode: string, timeoutMs: number): Promise<Record<string, unknown>> {
   const startedAt = Date.now();
-  let delay = 5000;
+  let delay = 2000;
   for (;;) {
     const op = (await restGet(operationName, networkCode)) as {
       done?: boolean;
@@ -260,6 +259,7 @@ async function runAndFetch(options: {
   let dimensions = options.dimensions;
   let dimAlignmentNote: string | undefined;
   let flaggedRowCount = 0;
+  const flagNames = options.flagNames ?? [];
 
   // 2) run → LRO
   const run = (await restPost(`${reportResourceName}:run`, networkCode)) as { name?: string };
@@ -305,9 +305,7 @@ async function runAndFetch(options: {
       const group = row.metricValueGroups?.[0];
       const mets = (group?.primaryValues ?? []).map((v, i) => decodeValue(v, metrics[i] ?? "", true, moneyNoted));
       // GAM EVALUATES the report's flags per row and returns the booleans —
-      // positional against the definition's flags. We were discarding the one
-      // field that turns an alert report into an actual alert.
-      const flagNames = options.flagNames ?? [];
+      // positional against the definition's flags.
       const cell =
         flagNames.length > 0
           ? [(group?.flagValues ?? []).map((fired, i) => (fired ? flagNames[i] : undefined)).filter(Boolean).join(", ")]
@@ -321,7 +319,6 @@ async function runAndFetch(options: {
   }
   // the flag column is appended to BOTH columns and every row, so the widths
   // stay in step with the realignment logic above
-  const flagNames = options.flagNames ?? [];
   const columns = [...dimensions, ...metrics, ...(flagNames.length > 0 ? ["FLAGS_TRIGGERED"] : [])];
 
   const valueNotes: string[] = [];
@@ -374,36 +371,15 @@ async function runAndFetch(options: {
   };
 }
 
-
 /**
- * D13 — stop leaking a new report definition per run.
+ * Report definitions are reused by a HASH of the definition: the v1 API cannot
+ * delete reports, so one per run would accumulate forever (HIDDEN, but unbounded).
+ * Never pool and PATCH them instead: two concurrent runs could patch the same
+ * report and one would silently receive the other's rows.
  *
- * The v1 API has NO delete method for reports (verified against the pinned
- * discovery doc: create/get/list/patch/run/cancel/fetchRows only), so a
- * per-run definition accumulates forever — 21 of them after two days of
- * testing. They are HIDDEN and never appear in the default gam_saved_reports
- * listing, so this is hygiene rather than a correctness problem, but growth
- * is unbounded.
- *
- * Reuse is keyed on a HASH OF THE DEFINITION ITSELF rather than pooling and
- * PATCHing. Pooling would race: two concurrent lambdas could each patch the
- * same scratch report between the other's patch and run, and the second would
- * silently receive the first's report. Hash-keyed reuse never mutates a
- * definition another run might be using — an identical definition is simply
- * run again — so it is safe under any concurrency, and it caps growth at the
- * number of DISTINCT report shapes rather than the number of runs.
- */
-/**
- * Stable, RECURSIVE canonical form.
- *
- * This was `JSON.stringify(definition, Object.keys(definition).sort())` — and
- * an ARRAY replacer is a property ALLOWLIST that JSON.stringify applies at
- * every depth. Only the top-level key names were listed, so every nested
- * object serialised as `{}`: `dateRange:{relative:"YESTERDAY"}` and
- * `{relative:"LAST_7_DAYS"}` produced the SAME hash, and so did two different
- * `filters` trees. Identical hash means the same scratch definition is reused,
- * so a report silently returned a different window — or another filter's rows.
- * A caching key must include everything that changes the answer.
+ * The canonical form must be RECURSIVE: two definitions that differ only in a
+ * nested dateRange or filter must not share a hash, or a report returns the
+ * wrong window.
  */
 function canonicalize(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
@@ -439,12 +415,12 @@ async function findOrCreateScratchReport(
   networkCode: string,
   displayName: string,
   reportDefinition: Record<string, unknown>,
-): Promise<{ name: string; reused: boolean }> {
+): Promise<string> {
   // keyed per NETWORK: the same definition on the test network and production hashes identically,
   // and a shared key returned the other network's report (and rows) silently
   const cacheKey = `${networkCode}|${displayName}`;
   const cached = scratchCache.get(cacheKey);
-  if (cached) return { name: cached, reused: true };
+  if (cached) return cached;
 
   try {
     const existing = (await restGet(`networks/${networkCode}/reports`, networkCode, {
@@ -454,7 +430,7 @@ async function findOrCreateScratchReport(
     const hit = existing.reports?.find((r) => r.name);
     if (hit?.name) {
       scratchCache.set(cacheKey, hit.name);
-      return { name: hit.name, reused: true };
+      return hit.name;
     }
   } catch (error) {
     // a lookup failure must never cost the caller their report
@@ -469,7 +445,7 @@ async function findOrCreateScratchReport(
   })) as { name?: string };
   if (!created.name) throw new GamError(translateError("report create returned no resource name"));
   scratchCache.set(cacheKey, created.name);
-  return { name: created.name, reused: false };
+  return created.name;
 }
 
 
@@ -532,20 +508,18 @@ export function realignDimensions(
   };
 }
 
+const dateRangeBody = (range: ReportDateRange) =>
+  range.relative
+    ? { relative: range.relative }
+    : { fixed: { startDate: isoDateStruct(range.start ?? ""), endDate: isoDateStruct(range.end ?? "") } };
+
 async function runReportOnce(spec: RunReportSpec): Promise<ReportTable> {
   const { networkCode } = spec;
   const reportDefinition: Record<string, unknown> = {
     dimensions: spec.dimensions,
     metrics: spec.metrics,
     reportType: spec.reportType ?? "HISTORICAL",
-    dateRange: spec.dateRange.relative
-      ? { relative: spec.dateRange.relative }
-      : {
-          fixed: {
-            startDate: isoDateStruct(spec.dateRange.start ?? ""),
-            endDate: isoDateStruct(spec.dateRange.end ?? ""),
-          },
-        },
+    dateRange: dateRangeBody(spec.dateRange),
     ...(spec.currencyCode ? { currencyCode: spec.currencyCode } : {}),
     ...(spec.expandedCompatibility ? { expandedCompatibility: true } : {}),
     // filters are part of the DEFINITION, so they participate in the reuse
@@ -562,13 +536,12 @@ async function runReportOnce(spec: RunReportSpec): Promise<ReportTable> {
   // the UI). The name is derived from the DEFINITION, so an identical report
   // reuses its existing definition instead of leaving another one behind.
   const displayName =
-    spec.displayName ??
     `${SCRATCH_PREFIX}${spec.displayLabel ?? spec.reportType ?? "HISTORICAL"}/${definitionHash(reportDefinition)}`;
-  const report = await findOrCreateScratchReport(networkCode, displayName, reportDefinition);
+  const reportResourceName = await findOrCreateScratchReport(networkCode, displayName, reportDefinition);
   const budget = recordReportJob();
 
   return runAndFetch({
-    reportResourceName: report.name,
+    reportResourceName,
     dimensions: spec.dimensions,
     metrics: spec.metrics,
     networkCode,
@@ -648,8 +621,6 @@ export async function runSavedReport(options: {
   };
 }
 
-/** Run a report with dimension/metric-incompatibility self-healing. */
-
 /**
  * GAM rejects an incompatible dimension/metric combination with a bare
  * "400 INVALID_ARGUMENT An error has occurred." — no field, no reason, nothing
@@ -678,9 +649,7 @@ async function explainIncompatibility(spec: RunReportSpec, original: unknown): P
         dimensions: spec.dimensions,
         metrics: [metric],
         reportType: spec.reportType ?? "HISTORICAL",
-        dateRange: spec.dateRange.relative
-          ? { relative: spec.dateRange.relative }
-          : { fixed: { startDate: isoDateStruct(spec.dateRange.start ?? ""), endDate: isoDateStruct(spec.dateRange.end ?? "") } },
+        dateRange: dateRangeBody(spec.dateRange),
       });
       good.push(metric);
     } catch {

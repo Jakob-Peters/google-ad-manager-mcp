@@ -103,7 +103,7 @@ function shapeRow(li: RestLineItem): LineItemRow {
     ...(unlimited ? { endTimeUnlimited: true } : {}),
     goal: goalBlock(li.goal, li.lineItemType),
     ...(limitsOf(li).length ? { limits: limitsOf(li) } : {}),
-    delivered: li.stats ? deliveredBlock(li.stats, li.goal?.unitType).block : undefined,
+    delivered: li.stats ? deliveredBlock(li.stats, li.goal?.unitType) : undefined,
     missingCreatives: li.missingCreatives,
     ...(li.missingCreatives
       ? { missingCreativesInformative: creativeFlagMeaning(li.lineItemType).meaningful }

@@ -71,7 +71,7 @@ function shapeOrder(o: RestOrder) {
       impressionsDelivered: o.impressionsDelivered,
       clicksDelivered: o.totalClicksDelivered,
       viewableImpressionsDelivered: o.totalViewableImpressionsDelivered,
-    }).block,
+    }),
     externalOrderId: Number(o.externalOrderId) ? o.externalOrderId : undefined, // GAM sends 0 for none
     poNumber: o.poNumber,
   };
@@ -196,7 +196,7 @@ export const getOrderTool = defineTool({
         // impressions). The unit type is not optional context — it is what
         // makes the two numbers comparable. Shape mirrors gam_find_line_items.
         goal: goalBlock(li.goal, li.lineItemType),
-        delivered: li.stats ? deliveredBlock(li.stats, li.goal?.unitType).block : undefined,
+        delivered: li.stats ? deliveredBlock(li.stats, li.goal?.unitType) : undefined,
         missingCreatives: li.missingCreatives,
       }));
       const byStatus: Record<string, number> = {};

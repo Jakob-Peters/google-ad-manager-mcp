@@ -65,10 +65,6 @@ export class RequestQueue {
     });
   }
 
-  get length(): number {
-    return this.queue.length;
-  }
-
   private async process(): Promise<void> {
     if (this.processing) return;
     this.processing = true;

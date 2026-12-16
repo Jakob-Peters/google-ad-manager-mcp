@@ -27,10 +27,6 @@ export interface SoapCallOptions {
   /** Inner XML of the method element (children only). */
   bodyXml: string;
   networkCode: string;
-  /** Which rate queue to ride. Default: derived (test network / general). */
-  queue?: "general" | "forecast";
-  /** A change: never resent after a timeout or 5xx (it may have landed). */
-  write?: boolean;
 }
 
 export interface SoapResult {
@@ -151,9 +147,8 @@ function extractRequestId(header: Record<string, unknown> | undefined): { reques
 }
 
 function queueFor(options: SoapCallOptions): RequestQueue {
-  // ForecastService has its own GAM quota — always ride the forecast queue,
-  // even if the caller forgot to say so.
-  if (options.queue === "forecast" || options.service === "ForecastService") return forecastQueue;
+  // ForecastService has its own GAM quota
+  if (options.service === "ForecastService") return forecastQueue;
   if (options.networkCode === getTestNetworkCode()) return testNetworkQueue;
   return gamQueue;
 }
@@ -201,5 +196,5 @@ export async function soapCall(options: SoapCallOptions): Promise<SoapResult> {
     const methodResponse = first<Record<string, unknown>>(body[responseKey]);
     if (requestId) log.debug("soap", `${label} ok`, { requestId, responseTimeMs });
     return { response: methodResponse ?? {}, requestId, responseTimeMs };
-  }, label, options.write ?? false);
+  }, label, false);
 }
