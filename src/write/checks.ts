@@ -90,8 +90,12 @@ export function lineItemFindings(li: Obj, label = "line item"): Findings {
   return out;
 }
 
+type GeoPlace = { displayName?: string; parentNames?: string[]; targetable?: boolean };
+/** Places already read in this planning run: the line items of a booking mostly share them. */
+export type GeoReads = Map<string, Promise<GeoPlace | undefined>>;
+
 /** GAM silently drops a targeted place that lies inside another targeted one: say so before the write, not as a mismatch after it. */
-export async function geoFindings(li: Obj, networkCode: string, label = "line item"): Promise<Findings> {
+export async function geoFindings(li: Obj, networkCode: string, label = "line item", seen: GeoReads = new Map()): Promise<Findings> {
   const out: Findings = { problems: [], warnings: [] };
   const geo = (li.targeting as { geoTargeting?: { targetedGeos?: string[] } } | undefined)?.geoTargeting;
   const ids = [...new Set((geo?.targetedGeos ?? []).map((g) => idFromResourceName(String(g))))].filter((id): id is string => !!id);
@@ -99,7 +103,8 @@ export async function geoFindings(li: Obj, networkCode: string, label = "line it
   const places: Array<{ id: string; name: string; parents: string[]; targetable: boolean }> = [];
   for (let i = 0; i < ids.length; i += 10) {
     places.push(...(await Promise.all(ids.slice(i, i + 10).map(async (id) => {
-      const g = (await restGet(`networks/${networkCode}/geoTargets/${id}`, networkCode).catch(() => undefined)) as { displayName?: string; parentNames?: string[]; targetable?: boolean } | undefined;
+      if (!seen.has(id)) seen.set(id, restGet(`networks/${networkCode}/geoTargets/${id}`, networkCode).catch(() => undefined) as Promise<GeoPlace | undefined>);
+      const g = await seen.get(id);
       // unreadable: GAM judges it
       return { id, name: g?.displayName ?? id, parents: (g?.parentNames ?? []).map((p) => idFromResourceName(p) ?? ""), targetable: g ? (g.targetable ?? false) : true };
     }))));

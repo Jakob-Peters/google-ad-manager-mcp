@@ -43,6 +43,9 @@ export function changeForPlan(planId: string): LogRecord | undefined {
   return readAll().find((r) => r.kind === "change" && r.planId === planId);
 }
 
+/** How long a plan can be applied. */
+export const PLAN_TTL_MS = 15 * 60 * 1000;
+
 export function newId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 }

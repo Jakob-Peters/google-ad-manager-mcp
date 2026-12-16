@@ -184,13 +184,6 @@ export function filesIn(value: unknown, where = ""): Array<{ where: string; mark
   return [];
 }
 
-export function hasFiles(value: unknown): boolean {
-  if (isMarker(value)) return true;
-  if (Array.isArray(value)) return value.some(hasFiles);
-  if (value && typeof value === "object") return Object.values(value).some(hasFiles);
-  return false;
-}
-
 /** The asset folder's files: what each really is, and its pixel size for images. */
 export function listAssets(): Array<{ file: string; bytes: number; kind: Kind; width?: number; height?: number; note?: string }> {
   const dir = assetDir();

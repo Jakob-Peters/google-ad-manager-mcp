@@ -13,43 +13,19 @@ import { restGet } from "../gam/rest/client.js";
  * re-pinning (npm run pin-discovery) updates the rules too.
  */
 
-export type Operation =
-  | "create"
-  | "update"
-  | "pause"
-  | "resume"
-  | "archive"
-  | "unarchive"
-  | "activate"
-  | "deactivate"
-  | "delete"
-  | "submit"
-  | "approve"
-  | "disapprove"
-  | "retract"
-  | "reserve"
-  | "release"
-  | "reject"
-  | "populate"
-  | "enable_target_cpm"
+export const OPERATIONS = [
+  "create", "update", "pause", "resume", "archive", "unarchive", "activate", "deactivate", "delete",
+  "submit", "approve", "disapprove", "retract", "reserve", "release", "reject", "populate", "enable_target_cpm",
   // proposals (programmatic guaranteed)
-  | "request_buyer_review"
-  | "request_buyer_accept"
-  | "redraft"
-  | "discard_draft"
-  | "terminate"
-  | "push_to_order"
+  "request_buyer_review", "request_buyer_accept", "redraft", "discard_draft", "terminate", "push_to_order",
   // child publishers (MCM)
-  | "withdraw"
-  | "renegotiate"
-  | "resend_invitation"
+  "withdraw", "renegotiate", "resend_invitation",
   // live streams (DAI)
-  | "pause_ads"
-  | "refresh_playlists"
+  "pause_ads", "refresh_playlists",
   // ad review center
-  | "block"
-  | "allow"
-  | "label";
+  "block", "allow", "label",
+] as const;
+export type Operation = (typeof OPERATIONS)[number];
 
 type Obj = Record<string, unknown>;
 
@@ -84,8 +60,6 @@ export interface ActionDef {
   collection?: string;
   /** A request body that is neither {names} nor {requests:[{name}]}: built from the name and the options. */
   build?: (name: string, options: Obj) => Obj;
-  /** The options build() requires. */
-  requiredOptions?: string[];
 }
 
 export interface EntityDef {
@@ -522,17 +496,7 @@ interface FieldRule {
 }
 
 type Prop = { description?: string; enum?: string[]; type?: string; $ref?: string; items?: { $ref?: string; enum?: string[] } };
-let schemaCache: Record<string, { properties?: Record<string, Prop> }> | undefined;
-
-function schemas() {
-  if (!schemaCache) {
-    const doc = JSON.parse(readFileSync(join(CATALOG_DIR, "discovery.json"), "utf-8")) as {
-      schemas: Record<string, { properties?: Record<string, Prop> }>;
-    };
-    schemaCache = doc.schemas;
-  }
-  return schemaCache;
-}
+const schemas = () => disc().schemas;
 
 export function fieldRules(entity: EntityDef): Record<string, FieldRule> {
   const props = schemas()[entity.schema]?.properties ?? {};

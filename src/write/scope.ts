@@ -1,5 +1,5 @@
-import { getNetworkCode } from "../config.js";
 import { restGet } from "../gam/rest/client.js";
+import { isProductionNetwork } from "./config.js";
 import type { EntityDef } from "./resources.js";
 
 /**
@@ -38,14 +38,6 @@ function adUnitRefs(value: unknown, out: string[] = []): string[] {
   return out;
 }
 
-function isProduction(networkCode: string): boolean {
-  try {
-    return getNetworkCode() === networkCode;
-  } catch {
-    return false;
-  }
-}
-
 export async function assertInScope(
   networkCode: string,
   entity: EntityDef,
@@ -53,7 +45,7 @@ export async function assertInScope(
   fields: Obj,
   before: Obj | undefined,
 ): Promise<void> {
-  if (!isProduction(networkCode)) return;
+  if (!isProductionNetwork(networkCode)) return;
   const { prefix, advertiser, adUnit } = scope();
   if (!prefix || !advertiser) {
     throw new Error("Production writes need a sandbox: set GAM_WRITE_SCOPE_PREFIX and GAM_WRITE_SCOPE_ADVERTISER.");

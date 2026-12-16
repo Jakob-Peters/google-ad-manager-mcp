@@ -13,7 +13,7 @@ import {
   type EntityDef,
   type Operation,
 } from "./resources.js";
-import { append, changeForPlan, find, newId, readAll, type LogRecord } from "./store.js";
+import { append, changeForPlan, find, newId, PLAN_TTL_MS, readAll, type LogRecord } from "./store.js";
 import { applyBooking, planBookingRemoval } from "./booking.js";
 import { comparable, materialize, resolveFiles } from "./assets.js";
 import { creativeFindings, geoFindings, lineItemFindings, type Findings } from "./checks.js";
@@ -37,8 +37,6 @@ import { withPlan } from "./audit.js";
  * same steps. Nothing here deletes: removing means archive or deactivate, with
  * " (archived)" added to the display name so it is obvious in the UI.
  */
-
-const PLAN_TTL_MS = 15 * 60 * 1000;
 
 type Resource = Record<string, unknown> & { name?: string; displayName?: string };
 
@@ -611,10 +609,12 @@ export async function planRevert(changeId: string): Promise<Plan> {
   // nested resource names (…/lineItems/{li}/creatives/{c}) map back to "<li>/<c>"
   const id = entity.parent ? `${rn[rn.length - 3]}/${rn[rn.length - 1]}` : rn.pop();
   const op = c.operation as Operation;
+  const undo = (operation: Operation, fields?: Record<string, unknown>, replace?: boolean) =>
+    plan({ entity: entity.key, operation, networkCode: c.networkCode as string, id, ...(fields ? { fields } : {}), revertOf: changeId, ...(replace ? { replace } : {}) });
   if (op === "create") {
     if (!entity.removeWith && entity.retire) {
       // no name, archive or delete (deals): take it out of use
-      return plan({ entity: entity.key, operation: "update", networkCode: c.networkCode as string, id, fields: entity.retire(), revertOf: changeId, replace: true });
+      return undo("update", entity.retire(), true);
     }
     if (!entity.removeWith && !hasDisplayName(entity)) {
       throw new Error(`${c.resourceName}: the API can neither delete, archive, deactivate nor rename a ${entity.label}; remove it in the GAM UI.`);
@@ -624,22 +624,22 @@ export async function planRevert(changeId: string): Promise<Plan> {
       const current = await read(String(c.resourceName), c.networkCode as string);
       const displayName = withSuffix(current.displayName);
       if (displayName === current.displayName) throw new Error(`${c.resourceName} is already marked${ARCHIVED_SUFFIX}.`);
-      return plan({ entity: entity.key, operation: "update", networkCode: c.networkCode as string, id, fields: { displayName }, revertOf: changeId });
+      return undo("update", { displayName });
     }
     if (entity.actions.delete) {
       const current = await read(String(c.resourceName), c.networkCode as string);
       if (!hasServed(entity, current)) {
-        return plan({ entity: entity.key, operation: "delete", networkCode: c.networkCode as string, id, revertOf: changeId });
+        return undo("delete");
       }
     }
-    return plan({ entity: entity.key, operation: entity.removeWith, networkCode: c.networkCode as string, id, revertOf: changeId });
+    return undo(entity.removeWith);
   }
   if (op === "delete") {
     throw new Error(`${changeId} deleted ${c.resourceName}; a deleted object cannot be restored. Its last state is in the write log (before).`);
   }
   if (op === "update") {
     const fields = Object.fromEntries(c.diff.map((d) => [d.field, d.before ?? null]));
-    return plan({ entity: entity.key, operation: "update", networkCode: c.networkCode as string, id, fields: await withoutStaleIds(fields, c), revertOf: changeId, replace: true });
+    return undo("update", await withoutStaleIds(fields, c), true);
   }
   const inv = entity.actions[op]?.inverse;
   const inverse = typeof inv === "function" ? inv(c.before ?? {}) : inv;
@@ -648,9 +648,9 @@ export async function planRevert(changeId: string): Promise<Plan> {
     const writable = new Set(comparableFields(entity));
     const fields = Object.fromEntries(c.diff.filter((d) => writable.has(d.field)).map((d) => [d.field, d.before ?? null]));
     if (!Object.keys(fields).length) throw new Error(`No inverse for ${op} on ${entity.label}, and it changed no field an update could set back.`);
-    return plan({ entity: entity.key, operation: "update", networkCode: c.networkCode as string, id, fields: await withoutStaleIds(fields, c), revertOf: changeId, replace: true });
+    return undo("update", await withoutStaleIds(fields, c), true);
   }
-  return plan({ entity: entity.key, operation: inverse, networkCode: c.networkCode as string, id, revertOf: changeId });
+  return undo(inverse);
 }
 
 export function recent(limit: number): LogRecord[] {

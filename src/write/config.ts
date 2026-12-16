@@ -32,8 +32,7 @@ import { allowedNetworkCodes, getNetworkCode, getTestNetworkCode } from "../conf
  */
 
 export const VERIFIED_SUITES = ["campaign", "key_values", "creatives", "inventory", "yield", "admin"] as const;
-/** Built; switched on with GAM_WRITE_SUITES until verified end to end. */
-export const ALL_SUITES = [...VERIFIED_SUITES, "deals", "users", "audiences", "video", "forecasting", "proposals", "mcm", "ad_review", "extras"] as const;
+// Also built, switched on with GAM_WRITE_SUITES until verified end to end: deals, users, audiences, video, forecasting, proposals, mcm, ad_review, extras
 
 function env(name: string): string | undefined {
   const v = process.env[name];
@@ -101,13 +100,7 @@ export function assertWritableNetwork(networkCode: string): void {
         "Writes default to the test network only.",
     );
   }
-  let production: string | undefined;
-  try {
-    production = getNetworkCode();
-  } catch {
-    production = undefined;
-  }
-  if (networkCode === production && env("GAM_WRITE_ALLOW_PRODUCTION") !== "true") {
+  if (isProductionNetwork(networkCode) && env("GAM_WRITE_ALLOW_PRODUCTION") !== "true") {
     throw new Error(
       `Network ${networkCode} is the production network. Writes there need GAM_WRITE_ALLOW_PRODUCTION=true as well as GAM_WRITE_NETWORKS.`,
     );

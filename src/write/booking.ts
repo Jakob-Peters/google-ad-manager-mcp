@@ -1,11 +1,11 @@
 import { restGet, restPost } from "../gam/rest/client.js";
 import { assertWritableNetwork, enabledSuites } from "./config.js";
 import { changeReport, createdFields, holds } from "./diff.js";
-import { geoFindings, lineItemFindings } from "./checks.js";
+import { geoFindings, lineItemFindings, type GeoReads } from "./checks.js";
 import { outcomeUnknown } from "../gam/queue.js";
 import { assertInScope } from "./scope.js";
 import { assertWritableFields, entityFor } from "./resources.js";
-import { append, newId, type LogRecord } from "./store.js";
+import { append, newId, PLAN_TTL_MS, type LogRecord } from "./store.js";
 
 /**
  * A booking = one order and its line items, planned and created as one unit.
@@ -42,8 +42,6 @@ export interface BookingCheck {
 
 /** Line item types GAM's availability forecast refuses: field checks only. */
 const NOT_FORECAST = new Set(["HOUSE"]);
-
-const PLAN_TTL_MS = 15 * 60 * 1000;
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -102,6 +100,7 @@ export async function planBooking(input: BookingInput, dryRun = false) {
     }
   }
 
+  const geoReads: GeoReads = new Map();
   const checks: BookingCheck[] = [];
   const warnings: string[] = [];
   for (const [i, li] of input.lineItems.entries()) {
@@ -122,7 +121,7 @@ export async function planBooking(input: BookingInput, dryRun = false) {
     }
     const label = `line item ${i} (${String(li.displayName ?? "unnamed")})`;
     const f = lineItemFindings(li, label);
-    f.problems.push(...(await geoFindings(li, input.networkCode, label)).problems);
+    f.problems.push(...(await geoFindings(li, input.networkCode, label, geoReads)).problems);
     warnings.push(...f.warnings);
     const startsAt = Date.parse(String(li.startTime ?? ""));
     if (startsAt && startsAt - Date.now() < 24 * 3600e3) warnings.push(`${label}: starts within 24 hours; the new order is a draft and delivers only once approved`);

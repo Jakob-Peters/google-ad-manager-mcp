@@ -6,7 +6,7 @@ import { verifyAuditFile } from "../write/audit.js";
 import { listAssets } from "../write/assets.js";
 import { apply, plan, planBatch, planRevert, recent, summarize, type Plan } from "../write/engine.js";
 import { dryRunBooking, planBooking } from "../write/booking.js";
-import { ENTITIES } from "../write/resources.js";
+import { ENTITIES, OPERATIONS } from "../write/resources.js";
 import { defineTool } from "./registry.js";
 
 /**
@@ -14,13 +14,6 @@ import { defineTool } from "./registry.js";
  * src/write/config.ts). Every change is plan → user confirms → apply → verify,
  * and every applied change can be rolled back with gam_write_revert.
  */
-
-const OPERATIONS = [
-  "create", "update", "pause", "resume", "archive", "unarchive", "activate", "deactivate", "delete",
-  "submit", "approve", "disapprove", "retract", "reserve", "release", "reject", "populate", "enable_target_cpm",
-  "request_buyer_review", "request_buyer_accept", "redraft", "discard_draft", "terminate", "push_to_order",
-  "withdraw", "renegotiate", "resend_invitation", "pause_ads", "refresh_playlists", "block", "allow", "label",
-] as const;
 
 /** The user sees every change, not a selection. */
 const SHOW_ALL =
@@ -91,12 +84,12 @@ export const writePlanTool = defineTool({
       const f = (args.fields ?? {}) as { order?: Record<string, unknown>; lineItems?: Array<Record<string, unknown>> };
       if ((args.options as { dry_run?: unknown } | undefined)?.dry_run) {
         return {
-          ...(await dryRunBooking({ networkCode: (args.network_code as string | undefined) ?? defaultWriteNetwork(), order: f.order ?? {}, lineItems: f.lineItems ?? [] })),
+          ...(await dryRunBooking({ networkCode, order: f.order ?? {}, lineItems: f.lineItems ?? [] })),
           next: "Dry run: nothing was planned or stored. Use the checks and warnings in your answer; plan without dry_run to book.",
         };
       }
       const b = await planBooking({
-        networkCode: (args.network_code as string | undefined) ?? defaultWriteNetwork(),
+        networkCode,
         order: f.order ?? {},
         lineItems: f.lineItems ?? [],
       });
@@ -106,7 +99,7 @@ export const writePlanTool = defineTool({
       await plan({
         entity: args.entity as string,
         operation: args.operation as Plan["operation"],
-        networkCode: (args.network_code as string | undefined) ?? defaultWriteNetwork(),
+        networkCode,
         id: args.id as string | undefined,
         fields: args.fields as Record<string, unknown> | undefined,
         options: args.options as Record<string, unknown> | undefined,
