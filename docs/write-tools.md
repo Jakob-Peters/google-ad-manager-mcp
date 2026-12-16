@@ -7,7 +7,7 @@ Off by default. When switched off, the write tools are not registered, so a clie
 | Variable | Default | Meaning |
 |---|---|---|
 | `GAM_WRITE_ENABLED` | `false` | Register the write tools at all. Ignored on Vercel: rollback needs a durable log. |
-| `GAM_WRITE_NETWORKS` | `GAM_TEST_NETWORK_CODE` | The only networks a write may touch. |
+| `GAM_WRITE_NETWORKS` | `GAM_TEST_NETWORK_CODE` | The only networks a write may touch. A field that names an object of another network is refused. |
 | `GAM_WRITE_ALLOW_PRODUCTION` | `false` | The production network (`GOOGLE_AD_MANAGER_NETWORK_CODE`) needs this **and** to be listed in `GAM_WRITE_NETWORKS`. |
 | `GAM_WRITE_SUITES` | the verified suites | Which entity suites are on. |
 | `GAM_WRITE_SCOPE_PREFIX` | none | Production only, required there: objects created must be named with it, and only objects named with it may change. |

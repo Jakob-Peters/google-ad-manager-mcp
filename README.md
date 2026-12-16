@@ -6,7 +6,7 @@
 
 **An open-source MCP server that gives Claude (or any MCP client) access to a Google Ad Manager network: reads, and opt-in writes you confirm.**
 
-[![Version](https://img.shields.io/badge/version-1.2.0-4f8cff?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.2.1-4f8cff?style=flat-square)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-34c38f?style=flat-square)](LICENSE)
 [![Mode](https://img.shields.io/badge/mode-read%20%2B%20opt--in%20write-0b1220?style=flat-square)](#safety)
 [![Tools](https://img.shields.io/badge/tools-55%20read%20%2B%205%20write-4f8cff?style=flat-square)](#tools)
@@ -15,7 +15,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white)](tsconfig.json)
 
 [**Quick start**](#quick-start) ·
-[**What's new**](#whats-new-in-v120) ·
+[**What's new**](#whats-new-in-v121) ·
 [**Skills**](#skills) ·
 [**Tools**](#tools) ·
 [**Why REST + SOAP**](#why-rest-and-soap) ·
@@ -32,6 +32,10 @@ https://github.com/user-attachments/assets/f40376e3-e728-44a3-88ce-36e22bf7286e
 <sub>The advertisers and numbers in the video are made up.</sub>
 
 Reports, forecasts, pacing, delivery diagnosis, inventory, targeting, creatives, deals and change history, in plain language. **55 read-only tools**: none of them creates, changes or deletes anything in your network. **5 write tools**, off unless you switch them on, make changes the safe way: you see and confirm every one.
+
+## What's new in v1.2.1
+
+**Security fix: update if you use the write tools.** Since 1.0.0, a creative attachment planned on one network could name a line item of another, production included, and the request went there. Plans and the client now refuse that. Also fixed: a booking GAM did not answer is no longer logged as failed. See the [changelog](CHANGELOG.md).
 
 ## What's new in v1.2.0
 

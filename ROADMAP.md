@@ -42,4 +42,3 @@ Planned: a list of networks in one instance, for anyone who runs several GAM acc
 - `gam-setup` learns house rules for bookings (sizes, names, defaults) from recent line items.
 - Shorter answers from `gam_private_auctions`.
 - Verify the write suites that are built but off by default (deals, users, audiences, video and more).
-- Major upgrades of `zod` and `vitest`.

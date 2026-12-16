@@ -2,7 +2,11 @@
 
 Changes to the tools, their inputs and outputs, and their behaviour.
 
-## 1.2.1 — unreleased
+## 1.2.1 — 2026-12-16
+
+### Security
+- **A write stays on the network it was planned for.** In 1.0.0 to 1.2.0 a creative attachment planned on the test network could name a line item of the production network, and the request went there: past the production switch, the network list and the production sandbox. The dialog said the test network and showed the real line item only in a field row. Plans now refuse any field that names another network, and the client refuses every request whose path is on another network than the one that was checked. Update if you use the write tools.
+- `zod` 4.6.7 fixes a memory exhaustion advisory. `vitest` 5 clears the advisories in the development tools; `npm audit` reports none.
 
 ### Changed
 - An unknown field inside a nested input (a `where`, `having` or `sort` entry, a key-value criterion, a frequency cap) is refused by name. It was dropped silently, so a misspelled `operator` fell back to the default.
@@ -16,10 +20,6 @@ Changes to the tools, their inputs and outputs, and their behaviour.
 - `gam_diagnose_order` keeps both notes when checks were skipped and the list of problem line items was cut.
 - `gam_get_line_item` counts all attached creatives (it stopped at 200), and sizes without a width, such as fluid, no longer show as `undefinedxundefined`.
 - The warning before an order is deleted names all of its line items (it stopped at 100).
-
-### Security
-- **A write stays on the network it was planned for.** In 1.0.0 to 1.2.0 a creative attachment planned on the test network could name a line item of the production network, and the request went there: past the production switch, the network list and the production sandbox. The dialog said the test network and showed the real line item only in a field row. Plans now refuse any field that names another network, and the client refuses every request whose path is on another network than the one that was checked. Update if you use the write tools.
-- `zod` 4.6.7 fixes a memory exhaustion advisory. `vitest` 5 clears the advisories in the development tools; `npm audit` reports none.
 
 ## 1.2.0 — 2026-12-16
 
