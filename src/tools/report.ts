@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { runReport, type ReportDateRange } from "../gam/rest/reports.js";
 import { applyHaving, buildReportFilters, DIMENSION_OPERATIONS, METRIC_OPERATIONS } from "../gam/rest/report-filter.js";
 import { templatedFamily, resolveMetricAliases } from "../gam/report-vocabulary.js";
-import { defineTool } from "./registry.js";
+import { defineTool, networkCodeInput } from "./registry.js";
 
 /**
  * B1 gam_run_report — the generic Interactive Reports engine + the three
@@ -152,11 +152,10 @@ export const runReportTool = defineTool({
     currency_code: z.string().optional().describe("Override the report currency (default: network currency)."),
     max_rows: z.number().int().min(1).max(10_000).optional().describe("Rows to RETURN (default 200). Totals, having and totalRowCount cover the whole report regardless."),
     timeout_seconds: z.number().int().min(10).max(600).optional().describe("Poll timeout (default 180s)."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
 
     const preset = args.preset as keyof typeof PRESETS | undefined;
     const dimensions = (args.dimensions as string[] | undefined) ?? (preset ? PRESETS[preset]!.dimensions : undefined);

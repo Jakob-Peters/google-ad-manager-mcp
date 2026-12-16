@@ -1,15 +1,14 @@
 import { z, type ZodRawShape } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { restListAll } from "../gam/rest/client.js";
 import { page } from "../gam/shape.js";
-import { defineTool, type GamTool } from "./registry.js";
+import { defineTool, networkCodeInput, type GamTool } from "./registry.js";
 
 /**
  * defineRestListTool — the one place REST list paging is implemented.
  *
- * v1 shipped the same paging bug twice: tools over-fetched `limit + 1` while
- * returning the upstream `nextPageToken` that sits AFTER the discarded row, so
- * exactly one row vanished per page boundary. The invariant is now structural:
+ * Over-fetching `limit + 1` loses one row per page: the upstream `nextPageToken`
+ * sits AFTER the discarded row. So:
  *
  *   - fetch EXACTLY `limit` (never limit + 1) so the token stays positioned
  *     immediately after the last row we actually show
@@ -31,10 +30,11 @@ export interface RestListToolSpec<Raw, Row> {
   /** Collection under networks/{code}/ — a string, or derived from args (e.g. a `kind` switch). */
   resource: string | ((ctx: ListContext) => string);
   /** Array key in the REST response (e.g. "browsers"). Defaults to the resource's last path segment. */
-  itemsKey?: string | ((ctx: ListContext) => string);
+  itemsKey?: string;
   /** Tool-specific inputs; `limit`, `page_token` and `network_code` are added automatically. */
   inputSchema?: ZodRawShape;
   defaultLimit?: number;
+  pageTokenDescription?: string;
   maxLimit?: number;
   /** AIP-160 filter — build it with cond/and/contains, never by interpolation. */
   filter?: (ctx: ListContext) => string | undefined;
@@ -72,20 +72,16 @@ export function defineRestListTool<Raw, Row>(spec: RestListToolSpec<Raw, Row>): 
     inputSchema: {
       ...(spec.inputSchema ?? {}),
       limit: z.number().int().min(1).max(maxLimit).optional().describe(`Default ${defaultLimit}.`),
-      page_token: z.string().optional().describe("Continue a previous listing."),
-      network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+      page_token: z.string().optional().describe(spec.pageTokenDescription ?? "Continue a previous listing."),
+      network_code: networkCodeInput,
     } as ZodRawShape,
     handler: async (args) => {
-      const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-      assertAllowedNetwork(networkCode);
+      const networkCode = resolveNetwork(args);
       const limit = (args.limit as number | undefined) ?? defaultLimit;
       const ctx: ListContext = { networkCode, args, limit };
 
       const resource = typeof spec.resource === "function" ? spec.resource(ctx) : spec.resource;
-      const itemsKey =
-        typeof spec.itemsKey === "function"
-          ? spec.itemsKey(ctx)
-          : (spec.itemsKey ?? (resource.split("/").pop() as string));
+      const itemsKey = spec.itemsKey ?? (resource.split("/").pop() as string);
 
       const { items, totalSize, exhausted, nextPageToken } = await restListAll<Raw>(
         `networks/${networkCode}/${resource}`,

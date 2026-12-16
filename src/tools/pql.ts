@@ -1,13 +1,12 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { networkMeta } from "../gam/network-meta.js";
 import { pqlSelect, type PqlValue } from "../gam/soap/pql.js";
-import { soapCall, child, children, num, text } from "../gam/soap/client.js";
-import { statementXml, MAX_PAGE_SIZE, type BindValue } from "../gam/soap/statement.js";
+import { MAX_PAGE_SIZE, type BindValue } from "../gam/soap/statement.js";
 import { nearestNames } from "../gam/report-vocabulary.js";
 import { idFromResourceName, restGet } from "../gam/rest/client.js";
 import { fetchUsersByIds } from "./people.js";
-import { defineTool } from "./registry.js";
+import { defineTool, networkCodeInput } from "./registry.js";
 
 /**
  * A2 gam_pql_query — raw PQL SELECT (SOAP PublisherQueryLanguageService).
@@ -185,11 +184,10 @@ export const pqlQueryTool = defineTool({
     order_by: z.string().optional().describe("e.g. 'Id ASC'."),
     limit: z.number().int().min(1).max(MAX_PAGE_SIZE).optional().describe("Default 100, max 500."),
     offset: z.number().int().min(0).optional().describe("Rows to skip, from the previous page's nextOffset. Default 0."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     // defense-in-depth: re-assert identifiers in the handler — zod is not the
     // only thing allowed to stand between raw input and the query string
     const table = args.table as string;
@@ -392,11 +390,10 @@ export const changeHistoryTool = defineTool({
       .optional()
       .describe("Pagination: the `nextBeforeId` from the previous page (returns strictly older changes)."),
     limit: z.number().int().min(1).max(MAX_PAGE_SIZE).optional().describe("Default 50, max 500."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const startDate = args.start_date as string;
     const endDate = args.end_date as string;
     if (endDate < startDate) throw new Error("end_date must not be before start_date");

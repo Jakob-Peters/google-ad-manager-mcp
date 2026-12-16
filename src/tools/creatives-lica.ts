@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
-import { restGet, restListAll, restPost, idFromResourceName } from "../gam/rest/client.js";
+import { resolveNetwork } from "../config.js";
+import { restListAll, restPost, idFromResourceName } from "../gam/rest/client.js";
 import { inList } from "../gam/rest/filter.js";
 import { toNum } from "../gam/shape.js";
-import { defineTool } from "./registry.js";
+import { defineTool, networkCodeInput } from "./registry.js";
 
 /**
  * D5 gam_line_item_creatives — LICAs + creative detail + preview URLs, over REST
@@ -173,11 +173,10 @@ export const lineItemCreativesTool = defineTool({
       .url()
       .optional()
       .describe(`Page URL for preview-on-page links (e.g. https://www.example.com) — adds up to ${MAX_ONPAGE_PREVIEWS} lookup calls.`),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const lineItemId = Number(args.line_item_id as string);
     const siteUrl = args.preview_site_url as string | undefined;
 

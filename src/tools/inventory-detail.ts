@@ -1,9 +1,11 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { restGet, restListAll, idFromResourceName } from "../gam/rest/client.js";
 import { and, cond, contains } from "../gam/rest/filter.js";
 import { renderPath, page } from "../gam/shape.js";
-import { defineTool } from "./registry.js";
+import { sizeText } from "./creatives-lica.js";
+import { defineTool, networkCodeInput } from "./registry.js";
+import { defineRestListTool } from "./rest-list.js";
 
 /**
  * F2 gam_get_ad_unit — single ad unit detail + which placements contain it.
@@ -16,12 +18,6 @@ interface RestSize {
   width?: number;
   height?: number;
   sizeType?: string;
-}
-
-function sizeLabel(size: RestSize | undefined): string | undefined {
-  if (!size || size.width === undefined || size.height === undefined) return undefined;
-  const base = `${size.width}x${size.height}`;
-  return size.sizeType && size.sizeType !== "PIXEL" ? `${base} (${size.sizeType})` : base;
 }
 
 interface RestAdUnit {
@@ -74,11 +70,10 @@ export const getAdUnitTool = defineTool({
   inputSchema: {
     ad_unit_id: z.string().regex(/^\d+$/).describe("The GAM ad unit id (gam_ad_unit_tree to find it)."),
     include_placements: z.boolean().optional().describe("Also reverse-look-up containing placements (default true, one extra call)."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const adUnitId = args.ad_unit_id as string;
     const unit = (await restGet(`networks/${networkCode}/adUnits/${adUnitId}`, networkCode)) as RestAdUnit;
 
@@ -109,7 +104,7 @@ export const getAdUnitTool = defineTool({
       hasChildren: unit.hasChildren ?? false,
       explicitlyTargeted: unit.explicitlyTargeted ?? false,
       sizes: (unit.adUnitSizes ?? []).map((s) => ({
-        size: sizeLabel(s.size),
+        size: sizeText(s.size),
         environment: s.environmentType,
       })),
       labels: {
@@ -131,7 +126,7 @@ export const getAdUnitTool = defineTool({
   },
 });
 
-export const findPlacementsTool = defineTool({
+export const findPlacementsTool = defineRestListTool({
   name: "gam_find_placements",
   description:
     "MODE: read-only. List/search the network's placements (named groups of ad units used for targeting): " +
@@ -142,43 +137,26 @@ export const findPlacementsTool = defineTool({
     search: z.string().optional().describe("Substring match on placement name."),
     status: z.enum(["ACTIVE", "INACTIVE", "ARCHIVED"]).optional().describe("Only this status. Default: all."),
     include_ad_unit_ids: z.boolean().optional().describe("Include each placement's ad unit ids (default true; capped at 100 per placement)."),
-    limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
-    page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
-  handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
-    const limit = (args.limit as number | undefined) ?? 50;
-    const filter = and(
-      (args.search as string | undefined) ? contains("displayName", args.search as string) : undefined,
-      (args.status as string | undefined) ? cond("status", "=", args.status as string) : undefined,
-    );
-    const { items, totalSize, exhausted, nextPageToken } = await restListAll<RestPlacement>(
-      `networks/${networkCode}/placements`,
-      networkCode,
-      "placements",
-      { filter: filter || undefined, maxItems: limit, pageToken: args.page_token as string | undefined },
-    );
-    const includeUnits = args.include_ad_unit_ids !== false;
-    const rows = items.map((p) => {
-      const unitIds = (p.targetedAdUnits ?? []).map((u) => idFromResourceName(u)).filter(Boolean);
-      return {
-        id: idFromResourceName(p.name),
-        name: p.displayName,
-        code: p.placementCode,
-        status: p.status,
-        description: p.description || undefined,
-        adUnitCount: unitIds.length,
-        ...(includeUnits
-          ? { adUnitIds: unitIds.slice(0, 100), ...(unitIds.length > 100 ? { adUnitIdsTruncated: true } : {}) }
-          : {}),
-      };
-    });
+  resource: "placements",
+  pageTokenDescription: "Continuation token from the previous page's next_page_token.",
+  filter: ({ args }) =>
+    and(
+      args.search ? contains("displayName", args.search as string) : undefined,
+      args.status ? cond("status", "=", args.status as string) : undefined,
+    ),
+  row: (p: RestPlacement, { args }) => {
+    const unitIds = (p.targetedAdUnits ?? []).map((u) => idFromResourceName(u)).filter(Boolean);
     return {
-      networkCode,
-      ...page(rows, { limit, total: totalSize, hasMore: !exhausted }),
-      ...(nextPageToken ? { next_page_token: nextPageToken } : {}),
+      id: idFromResourceName(p.name),
+      name: p.displayName,
+      code: p.placementCode,
+      status: p.status,
+      description: p.description || undefined,
+      adUnitCount: unitIds.length,
+      ...(args.include_ad_unit_ids !== false
+        ? { adUnitIds: unitIds.slice(0, 100), ...(unitIds.length > 100 ? { adUnitIdsTruncated: true } : {}) }
+        : {}),
     };
   },
 });
@@ -194,11 +172,10 @@ export const adUnitSizesTool = defineTool({
   inputSchema: {
     environment: z.enum(["BROWSER", "VIDEO_PLAYER"]).optional().describe("Only sizes for this environment."),
     limit: z.number().int().min(1).max(1000).optional().describe("Default 200."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const limit = (args.limit as number | undefined) ?? 200;
     const { items, totalSize, exhausted } = await restListAll<{ size?: RestSize; environmentType?: string }>(
       `networks/${networkCode}/adUnitSizes`,
@@ -210,7 +187,7 @@ export const adUnitSizesTool = defineTool({
       },
     );
     const rows = items.map((s) => ({
-      size: sizeLabel(s.size),
+      size: sizeText(s.size),
       width: s.size?.width,
       height: s.size?.height,
       sizeType: s.size?.sizeType,

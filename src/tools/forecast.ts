@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode, getTestNetworkCode } from "../config.js";
+import { getTestNetworkCode, resolveNetwork } from "../config.js";
 import {
   getAvailabilityForecast,
   getAvailabilityForecastById,
@@ -8,7 +8,7 @@ import {
 import { isPastDate, type AvailabilityForecastResult, type ForecastTargetingInput } from "../gam/forecast-shared.js";
 import { networkMeta } from "../gam/network-meta.js";
 import { restGet } from "../gam/rest/client.js";
-import { defineTool } from "./registry.js";
+import { defineTool, networkCodeInput } from "./registry.js";
 
 /** Test networks answer forecasts with made-up figures (delivered on line items that never ran): say so. */
 const sandbox = (networkCode: string) =>
@@ -53,6 +53,39 @@ function shareForecast({ reservedUnits: _pct, ...forecast }: AvailabilityForecas
   };
 }
 
+/** The targeting arguments shared by the availability and traffic forecasts. Without inventory it is the whole network, and says so (A9). */
+export function forecastTargeting(args: Record<string, unknown>, meta: { rootAdUnitId?: string }): { targeting: ForecastTargetingInput; defaultsApplied: string[] } {
+  const targeting: ForecastTargetingInput = {
+    targetedAdUnitIds: args.targeted_ad_unit_ids as string[] | undefined,
+    excludedAdUnitIds: args.excluded_ad_unit_ids as string[] | undefined,
+    targetedPlacementIds: args.targeted_placement_ids as string[] | undefined,
+    geoTargetedLocationIds: args.geo_targeted_location_ids as number[] | undefined,
+    geoExcludedLocationIds: args.geo_excluded_location_ids as number[] | undefined,
+    customTargeting: (args.custom_targeting as Array<{ key_id: number; value_ids: number[]; operator?: "IS" | "IS_NOT" }> | undefined)?.map(
+      (c) => ({ keyId: c.key_id, valueIds: c.value_ids, operator: c.operator }),
+    ),
+    audienceSegmentIds: args.audience_segment_ids as string[] | undefined,
+    deviceCategories: args.device_categories as ForecastTargetingInput["deviceCategories"],
+  };
+
+  const defaultsApplied: string[] = [];
+  // REST requires inventory targeting ("lineItem.targeting.inventoryTargeting: Required value is
+  // missing", live 2026-12-06) where SOAP implied the whole network. Same meaning, made explicit.
+  if (!targeting.targetedAdUnitIds?.length && !targeting.targetedPlacementIds?.length) {
+    if (!meta.rootAdUnitId) throw new Error("No ad units/placements given and the network root ad unit could not be resolved.");
+    const anyOther = Boolean(
+      targeting.geoTargetedLocationIds?.length || targeting.customTargeting?.length || targeting.audienceSegmentIds?.length || targeting.deviceCategories?.length,
+    );
+    targeting.targetedAdUnitIds = [meta.rootAdUnitId];
+    defaultsApplied.push(
+      anyOther
+        ? `no ad units/placements given → inventory = the network root ad unit ${meta.rootAdUnitId} (whole network), narrowed by the other targeting you gave`
+        : `no targeting given → targeted the network root ad unit ${meta.rootAdUnitId} (run-of-network)`,
+    );
+  }
+  return { targeting, defaultsApplied };
+}
+
 export const forecastAvailabilityTool = defineTool({
   name: "gam_forecast_availability",
   description:
@@ -91,11 +124,10 @@ export const forecastAvailabilityTool = defineTool({
     include_contending_line_items: z.boolean().optional().describe("List line items competing for this inventory."),
     include_targeting_breakdown: z.boolean().optional().describe("Per-criteria available/matched breakdown."),
     per_size_breakdown: z.boolean().optional().describe("Per-creative-size availability breakdown."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const meta = await networkMeta(networkCode);
 
     // Guards before any SOAP call
@@ -115,36 +147,7 @@ export const forecastAvailabilityTool = defineTool({
       );
     }
 
-    const targeting: ForecastTargetingInput = {
-      targetedAdUnitIds: args.targeted_ad_unit_ids as string[] | undefined,
-      excludedAdUnitIds: args.excluded_ad_unit_ids as string[] | undefined,
-      targetedPlacementIds: args.targeted_placement_ids as string[] | undefined,
-      geoTargetedLocationIds: args.geo_targeted_location_ids as number[] | undefined,
-      geoExcludedLocationIds: args.geo_excluded_location_ids as number[] | undefined,
-      customTargeting: (args.custom_targeting as Array<{ key_id: number; value_ids: number[]; operator?: "IS" | "IS_NOT" }> | undefined)?.map(
-        (c) => ({ keyId: c.key_id, valueIds: c.value_ids, operator: c.operator }),
-      ),
-      audienceSegmentIds: segmentIds.length > 0 ? segmentIds : undefined,
-      deviceCategories: args.device_categories as ForecastTargetingInput["deviceCategories"],
-    };
-
-    // A9: no targeting at all → loud run-of-network fallback
-    const defaultsApplied: string[] = [];
-    // REST requires inventory targeting ("lineItem.targeting.inventoryTargeting: Required value is
-    // missing", live 2026-12-06) where SOAP implied the whole network. Same meaning, made explicit.
-    if (!targeting.targetedAdUnitIds?.length && !targeting.targetedPlacementIds?.length) {
-      if (!meta.rootAdUnitId) throw new Error("No ad units/placements given and the network root ad unit could not be resolved.");
-      const anyOther = Boolean(
-        targeting.geoTargetedLocationIds?.length || targeting.customTargeting?.length || targeting.audienceSegmentIds?.length || targeting.deviceCategories?.length,
-      );
-      targeting.targetedAdUnitIds = [meta.rootAdUnitId];
-      defaultsApplied.push(
-        anyOther
-          ? `no ad units/placements given → inventory = the network root ad unit ${meta.rootAdUnitId} (whole network), narrowed by the other targeting you gave`
-          : `no targeting given → targeted the network root ad unit ${meta.rootAdUnitId} (run-of-network)`,
-      );
-    }
-
+    const { targeting, defaultsApplied } = forecastTargeting(args, meta);
     const cap = args.frequency_cap as { max_impressions: number; time_unit: "HOUR" | "DAY" | "WEEK" | "MONTH" | "LIFETIME"; num_time_units?: number } | undefined;
 
     const forecast = await getAvailabilityForecast({
@@ -188,32 +191,20 @@ export const forecastExistingLineItemTool = defineTool({
     line_item_id: z.union([z.number().int().positive(), z.string().regex(/^\d+$/)]).describe("The GAM line item id (number or string)."),
     include_contending_line_items: z.boolean().optional().describe("Default true."),
     include_targeting_breakdown: z.boolean().optional().describe("Per-criteria breakdown (default false)."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
-    // G7: this tool DOCUMENTS a type restriction, so it has to check it. It was
-    // observed returning a full forecast for a PREFERRED_DEAL without comment —
-    // and a caller could not tell whether the doc was stale or GAM had coerced
-    // the request into something it did not ask for. Neither is acceptable
-    // silently. We do not block: GAM accepted it, and refusing would remove an
-    // answer. We say what happened.
-    let lineItemType: string | undefined;
-    try {
-      const li = (await restGet(
-        `networks/${networkCode}/lineItems/${Number(args.line_item_id)}`,
-        networkCode,
-      )) as { lineItemType?: string };
-      lineItemType = li.lineItemType;
-    } catch {
-      lineItemType = undefined; // never fail the forecast over a label lookup
-    }
-
-    const forecast = await getAvailabilityForecastById(Number(args.line_item_id), networkCode, {
-      includeContendingLineItems: (args.include_contending_line_items as boolean | undefined) ?? true,
-      includeTargetingCriteriaBreakdown: args.include_targeting_breakdown as boolean | undefined,
-    });
+    const networkCode = resolveNetwork(args);
+    // GAM also answers for types it documents as unsupported (seen on a PREFERRED_DEAL): not blocked, but noted below
+    const [lineItemType, forecast] = await Promise.all([
+      restGet(`networks/${networkCode}/lineItems/${Number(args.line_item_id)}`, networkCode)
+        .then((li) => (li as { lineItemType?: string }).lineItemType)
+        .catch(() => undefined), // never fail the forecast over a label lookup
+      getAvailabilityForecastById(Number(args.line_item_id), networkCode, {
+        includeContendingLineItems: (args.include_contending_line_items as boolean | undefined) ?? true,
+        includeTargetingCriteriaBreakdown: args.include_targeting_breakdown as boolean | undefined,
+      }),
+    ]);
 
     const valueNotes: string[] = [];
     if (lineItemType && !FORECASTABLE_LINE_ITEM_TYPES.has(lineItemType)) {
@@ -252,11 +243,10 @@ export const forecastDeliveryTool = defineTool({
   inputSchema: {
     line_item_ids: z.array(z.string().regex(/^\d+$/)).min(1).max(20).describe("Existing line item ids to simulate together."),
     ignored_line_item_ids: z.array(z.string().regex(/^\d+$/)).optional().describe("Line items to EXCLUDE from contention."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const ids = (args.line_item_ids as string[]).map(Number);
     const ignored = ((args.ignored_line_item_ids as string[] | undefined) ?? []).map(Number);
     if ([...ids, ...ignored].some((id) => !Number.isSafeInteger(id))) throw new Error("a line item id exceeds the safe integer range");

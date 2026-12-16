@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { restListAll, idFromResourceName } from "../gam/rest/client.js";
 import { contains, and, cond, or } from "../gam/rest/filter.js";
 import { page, toNum } from "../gam/shape.js";
-import { defineTool } from "./registry.js";
+import { defineTool, networkCodeInput } from "./registry.js";
+import { defineRestListTool } from "./rest-list.js";
 
 /**
  * G1 gam_targeting_keys · G2 gam_targeting_values · G3 gam_audience_segments.
@@ -47,7 +48,7 @@ interface RestAudienceSegment {
   categoryIds?: string[];
 }
 
-export const targetingKeysTool = defineTool({
+export const targetingKeysTool = defineRestListTool({
   name: "gam_targeting_keys",
   description:
     "MODE: read-only. UI: **Inventory → Key-values**. List/search the network's custom targeting keys (key-values): id, code (adTagName), " +
@@ -60,50 +61,31 @@ export const targetingKeysTool = defineTool({
   inputSchema: {
     search: z.string().optional().describe("Substring match on code (adTagName) or display name."),
     status: z.enum(["ACTIVE", "INACTIVE"]).optional().describe("Only this status. Default: all."),
-    limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
-    page_token: z.string().optional().describe("Continue a previous listing."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
-  handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
-    const search = args.search as string | undefined;
-    const status = args.status as string | undefined;
-    const limit = (args.limit as number | undefined) ?? 50;
-
-    const filter = and(
-      search ? or(contains("adTagName", search), contains("displayName", search)) : undefined,
-      status ? cond("status", "=", status) : undefined,
-    );
-    const { items, totalSize, exhausted, nextPageToken } = await restListAll<RestTargetingKey>(
-      `networks/${networkCode}/customTargetingKeys`,
-      networkCode,
-      "customTargetingKeys",
-      { filter: filter || undefined, maxItems: limit, pageToken: args.page_token as string | undefined },
-    );
-    const rows = items.map((k) => ({
-      id: idFromResourceName(k.name),
-      code: k.adTagName,
-      name: k.displayName,
-      type: k.type,
-      status: k.status,
-      // Collapsing this to a boolean marked the FIVE most reportable keys on the
-      // network as reportable:false — CUSTOM_DIMENSION keys are the ones usable
-      // as a first-class report dimension, which is the opposite of not
-      // reportable. Emit GAM's value and say what each one buys you.
-      reportableType: k.reportableType ?? "OFF",
-      reportableVia:
-        k.reportableType === "CUSTOM_DIMENSION"
-          ? "CUSTOM_DIMENSION_<N>_VALUE — pass this key id to gam_run_report(custom_dimension_key_ids) at index N"
-          : k.reportableType === "ON"
-            ? "KEY_VALUES_NAME / KEY_VALUES_ID dimensions in gam_run_report (no key id needed)"
-            : "not reportable — values do not appear in reports",
-    }));
-    return { networkCode, ...page(rows, { limit, total: totalSize, hasMore: !exhausted }), ...(nextPageToken ? { next_page_token: nextPageToken } : {}) };
-  },
+  resource: "customTargetingKeys",
+  filter: ({ args }) =>
+    and(
+      args.search ? or(contains("adTagName", args.search as string), contains("displayName", args.search as string)) : undefined,
+      args.status ? cond("status", "=", args.status as string) : undefined,
+    ),
+  row: (k: RestTargetingKey) => ({
+    id: idFromResourceName(k.name),
+    code: k.adTagName,
+    name: k.displayName,
+    type: k.type,
+    status: k.status,
+    // never collapse this to a boolean: CUSTOM_DIMENSION keys are the MOST reportable ones
+    reportableType: k.reportableType ?? "OFF",
+    reportableVia:
+      k.reportableType === "CUSTOM_DIMENSION"
+        ? "CUSTOM_DIMENSION_<N>_VALUE — pass this key id to gam_run_report(custom_dimension_key_ids) at index N"
+        : k.reportableType === "ON"
+          ? "KEY_VALUES_NAME / KEY_VALUES_ID dimensions in gam_run_report (no key id needed)"
+          : "not reportable — values do not appear in reports",
+  }),
 });
 
-export const targetingValuesTool = defineTool({
+export const targetingValuesTool = defineRestListTool({
   name: "gam_targeting_values",
   description:
     "MODE: read-only. UI: **Inventory → Key-values**. List/search the values under ONE custom targeting key (key_id required — the GAM API is " +
@@ -113,40 +95,25 @@ export const targetingValuesTool = defineTool({
   inputSchema: {
     key_id: z.string().min(1).describe("The custom targeting key id (from gam_targeting_keys)."),
     search: z.string().optional().describe("Substring match on value code (adTagName) or display name."),
-    limit: z.number().int().min(1).max(1000).optional().describe("Default 50."),
-    page_token: z.string().optional().describe("Continue a previous listing."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
-  handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
-    const keyId = args.key_id as string;
-    const search = args.search as string | undefined;
-    const limit = (args.limit as number | undefined) ?? 50;
-
-    // The nested customTargetingKeys/{id}/customTargetingValues route 400s on this
-    // network (Beta quirk, live-verified 2026-08-24) — the standalone resource with a
-    // customTargetingKey filter is the working, still key-scoped route.
-    const keyScope = cond("customTargetingKey", "=", `networks/${networkCode}/customTargetingKeys/${keyId}`);
-    const filter = and(
-      keyScope,
-      search ? or(contains("adTagName", search), contains("displayName", search)) : undefined,
-    );
-    const { items, totalSize, exhausted, nextPageToken } = await restListAll<RestTargetingValue>(
-      `networks/${networkCode}/customTargetingValues`,
-      networkCode,
-      "customTargetingValues",
-      { filter, maxItems: limit, pageToken: args.page_token as string | undefined },
-    );
-    const rows = items.map((v) => ({
-      id: idFromResourceName(v.name),
-      code: v.adTagName,
-      name: v.displayName,
-      matchType: v.matchType,
-      status: v.status,
-    }));
-    return { networkCode, keyId, ...page(rows, { limit, total: totalSize, hasMore: !exhausted }), ...(nextPageToken ? { next_page_token: nextPageToken } : {}) };
-  },
+  resource: "customTargetingValues",
+  maxLimit: 1000,
+  // The nested customTargetingKeys/{id}/customTargetingValues route 400s on this
+  // network (Beta quirk, live-verified 2026-08-24) — the standalone resource with a
+  // customTargetingKey filter is the working, still key-scoped route.
+  filter: ({ args, networkCode }) =>
+    and(
+      cond("customTargetingKey", "=", `networks/${networkCode}/customTargetingKeys/${args.key_id as string}`),
+      args.search ? or(contains("adTagName", args.search as string), contains("displayName", args.search as string)) : undefined,
+    ),
+  row: (v: RestTargetingValue) => ({
+    id: idFromResourceName(v.name),
+    code: v.adTagName,
+    name: v.displayName,
+    matchType: v.matchType,
+    status: v.status,
+  }),
+  extra: (_rows, { args }) => ({ keyId: args.key_id }),
 });
 
 export const audienceSegmentsTool = defineTool({
@@ -172,11 +139,10 @@ export const audienceSegmentsTool = defineTool({
       .describe("SHARED = shared into this network by another network."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
     page_token: z.string().optional().describe("Continue a previous listing."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const search = args.search as string | undefined;
     const status = args.status as string | undefined;
     const segmentType = args.segment_type as string | undefined;

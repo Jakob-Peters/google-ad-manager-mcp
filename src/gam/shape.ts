@@ -208,6 +208,13 @@ export function deliverySeriesDates(now: Date, timeZoneId: string | undefined, c
   return dates;
 }
 
+/** GAM's 7-day delivery series with its dates; undefined when GAM sends none. */
+export function datedSeries(deliveryData: string[] | undefined, now: Date, timeZoneId: string | undefined): Array<{ date: string; units: number }> | undefined {
+  if (!deliveryData?.length) return undefined;
+  const dates = deliverySeriesDates(now, timeZoneId, deliveryData.length);
+  return deliveryData.map((units, i) => ({ date: dates[i]!, units: Number(units) }));
+}
+
 /** YYYY-MM-DD for a date as seen in the given IANA zone (network time, not UTC). */
 export function formatDateInZone(date: Date, timeZoneId: string | undefined): string {
   try {

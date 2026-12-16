@@ -1,13 +1,13 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { restGet, restListAll, idFromResourceName } from "../gam/rest/client.js";
 import { and, cond } from "../gam/rest/filter.js";
 import { creativeFlagMeaning } from "../gam/flags.js";
-import { deliverySeriesDates, toNum } from "../gam/shape.js";
+import { datedSeries, toNum } from "../gam/shape.js";
 import { networkMeta } from "../gam/network-meta.js";
 import { fillDeliverySeries, type SeriesItem } from "../gam/delivery-series.js";
 import { goalBlock, type GoalBlock } from "../gam/line-item-settings.js";
-import { defineTool } from "./registry.js";
+import { defineTool, networkCodeInput } from "./registry.js";
 
 /**
  * C4 gam_check_pacing — pacing verdicts from LIVE line-item stats + GAM's own
@@ -153,6 +153,10 @@ export function computePacing(li: RestLineItemPacing & Pick<SeriesItem, "seriesF
   const endMs = li.endTime && !li.endTimeUnlimited && !li.endTime.startsWith("9999-") ? Date.parse(li.endTime) : undefined;
   const daysRemaining = endMs !== undefined ? Math.max(0, Math.round(((endMs - now.getTime()) / 86_400_000) * 10) / 10) : undefined;
 
+  const series = datedSeries(li.stats?.deliveryData, now, timeZoneId);
+  const attainment = goalAttainment(li, delivered, goalUnits, hasGoal);
+  const live = li.status === "DELIVERING" || li.status === "DELIVERY_EXTENDED" || li.status === "READY";
+
   const base: PacingRow = {
     id: idFromResourceName(li.name),
     name: li.displayName,
@@ -164,28 +168,16 @@ export function computePacing(li: RestLineItemPacing & Pick<SeriesItem, "seriesF
     goal: hasGoal ? goalBlock(li.goal, li.lineItemType) : undefined,
     delivered,
     daysRemaining,
-    ...(() => {
-      const series = (li.stats?.deliveryData ?? []).map(Number);
-      const absolute = goalAttainment(li, delivered, goalUnits, hasGoal);
-      const live = li.status === "DELIVERING" || li.status === "DELIVERY_EXTENDED" || li.status === "READY";
-      return {
-        ...(absolute && live && daysRemaining ? { neededPerDay: Math.ceil(absolute.shortfall / Math.max(1, daysRemaining)) } : {}),
-        ...(series.length ? { recentPerDay: Math.round(series.reduce((a, b) => a + b, 0) / series.length) } : {}),
-      };
-    })(),
-    dailyDelivery: (() => {
-      const units = (li.stats?.deliveryData ?? []).map(Number);
-      if (units.length === 0) return undefined;
-      const dates = deliverySeriesDates(now, timeZoneId, units.length);
-      return units.map((u, i) => ({ date: dates[i]!, units: u }));
-    })(),
+    ...(attainment && live && daysRemaining ? { neededPerDay: Math.ceil(attainment.shortfall / Math.max(1, daysRemaining)) } : {}),
+    ...(series ? { recentPerDay: Math.round(series.reduce((sum, d) => sum + d.units, 0) / series.length) } : {}),
+    dailyDelivery: series,
     // The obvious reading of a low final value is "today is incomplete". It is
     // not: the series ends yesterday. Verified 2026-08-26 by reconciling a line
     // item's array against a dated report — every figure matched,
     // including the low last day. Left unsaid, a real delivery drop gets
     // dismissed as an artefact, which is the more expensive mistake.
     dailyDeliveryNote:
-      (li.stats?.deliveryData ?? []).length > 0
+      series
         ? "every entry is a COMPLETE day and the series ends yesterday in network time — there is no partial current day here, so a fall in the last value is a real change, not a reporting lag" +
           (li.seriesFromReport ? " (from a report: GAM sends no series on this line item)" : "")
         : undefined,
@@ -199,7 +191,6 @@ export function computePacing(li: RestLineItemPacing & Pick<SeriesItem, "seriesF
     // lifecycle state; whether the goal was MET is a separate question, and
     // both numbers are already on `base`. Skipping this comparison reported a
     // 17.7% shortfall with a makegood attached as HEALTHY.
-    const attainment = goalAttainment(li, delivered, goalUnits, hasGoal);
     if (!attainment) return { ...base, verdict: "COMPLETED" };
     if (attainment.pct >= COMPLETED_ATTAINMENT_OK_PCT) {
       return { ...base, verdict: "COMPLETED", goalAttainmentPct: attainment.pct };
@@ -214,7 +205,7 @@ export function computePacing(li: RestLineItemPacing & Pick<SeriesItem, "seriesF
         `${li.goal?.unitType ?? "unit"} goal — ${attainment.shortfall.toLocaleString("en-US")} short`,
     };
   }
-  if (li.status && !["DELIVERING", "DELIVERY_EXTENDED", "READY"].includes(li.status)) {
+  if (li.status && !live) {
     return { ...base, verdict: "NOT_DELIVERING", note: `status ${li.status} — not currently delivering` };
   }
   if (!hasGoal) {
@@ -262,8 +253,12 @@ export function computePacing(li: RestLineItemPacing & Pick<SeriesItem, "seriesF
   };
 }
 
-const PACING_FIELDS =
+export const PACING_FIELDS =
   "name,displayName,order,orderDisplayName,lineItemType,status,costType,startTime,endTime,endTimeUnlimited,goal,stats,deliveryIndicator,missingCreatives";
+
+/** A programmatic line item is always flagged missing-creatives: counting that would bury the genuinely behind items. */
+export const isProblemRow = (r: PacingRow): boolean =>
+  r.verdict === "BEHIND" || r.verdict === "AT_RISK" || r.verdict === "UNDER_DELIVERED" || Boolean(r.missingCreatives && r.missingCreativesInformative);
 
 export const checkPacingTool = defineTool({
   name: "gam_check_pacing",
@@ -279,11 +274,10 @@ export const checkPacingTool = defineTool({
     line_item_id: z.string().optional().describe("Pace ONE line item."),
     order_id: z.string().optional().describe("Pace every line item in an order (up to 200)."),
     only_problems: z.boolean().optional().describe("Order mode: return only BEHIND, AT_RISK and UNDER_DELIVERED rows, plus rows with an informative missing-creatives flag."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const lineItemId = args.line_item_id as string | undefined;
     const orderId = args.order_id as string | undefined;
     if (!lineItemId && !orderId) throw new Error("Provide line_item_id or order_id.");
@@ -316,15 +310,7 @@ export const checkPacingTool = defineTool({
     const summary: Record<string, number> = {};
     for (const row of rows) summary[row.verdict] = (summary[row.verdict] ?? 0) + 1;
     if (args.only_problems) {
-      // a programmatic line item is always flagged missing-creatives — including it
-      // here would bury the genuinely behind items in false positives
-      rows = rows.filter(
-        (r) =>
-          r.verdict === "BEHIND" ||
-          r.verdict === "AT_RISK" ||
-          r.verdict === "UNDER_DELIVERED" ||
-          (r.missingCreatives && r.missingCreativesInformative),
-      );
+      rows = rows.filter(isProblemRow);
     }
     return {
       networkCode,

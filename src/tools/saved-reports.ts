@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { restListAll, idFromResourceName } from "../gam/rest/client.js";
 import { and, cond, contains } from "../gam/rest/filter.js";
 import { runSavedReport } from "../gam/rest/reports.js";
 import { page } from "../gam/shape.js";
 import { describeDefinition } from "../gam/rest/report-filter.js";
-import { defineTool } from "./registry.js";
+import { defineTool, networkCodeInput } from "./registry.js";
 
 /**
  * B2 gam_saved_reports — the saved-report catalog + runner. UI reports shared
@@ -50,11 +50,10 @@ export const savedReportsTool = defineTool({
       .describe("Run mode: return only rows where one of the report's saved flags fired (FLAGS_TRIGGERED non-empty)."),
     limit: z.number().int().min(1).max(500).optional().describe("List mode: default 50."),
     page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
 
     if (args.report_id) {
       let scanned = 0;

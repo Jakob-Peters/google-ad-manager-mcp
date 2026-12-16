@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { restGet, restListAll, idFromResourceName } from "../gam/rest/client.js";
 import { and, cond, contains } from "../gam/rest/filter.js";
 import { page, moneyFromRest } from "../gam/shape.js";
 import { adUnitMatches, loadAdUnits } from "./inventory.js";
-import { defineTool } from "./registry.js";
+import { defineTool, networkCodeInput } from "./registry.js";
 
 /**
  * I4 gam_sites · I5 gam_child_publishers (+ MCM earnings) · I6 gam_mobile_apps
@@ -33,11 +33,10 @@ export const sitesTool = defineTool({
     origin: z.enum(["OWN_AND_OPERATED", "CHILD", "ALL"]).optional().describe("Default ALL (origin is derived client-side)."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 100."),
     page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const limit = (args.limit as number | undefined) ?? 100;
     const origin = (args.origin as string | undefined) ?? "ALL";
     const filter = and(
@@ -139,11 +138,10 @@ export const childPublishersTool = defineTool({
     earnings_month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("Fetch MCM earnings for this month instead of the roster."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 100."),
     page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const limit = (args.limit as number | undefined) ?? 100;
 
     if (args.earnings_month) {
@@ -241,11 +239,10 @@ export const mobileAppsTool = defineTool({
     include_archived: z.boolean().optional().describe("Default false."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 100."),
     page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const limit = (args.limit as number | undefined) ?? 100;
     const filter = and(
       (args.search as string | undefined) ? contains("displayName", args.search as string) : undefined,

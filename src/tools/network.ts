@@ -1,14 +1,5 @@
 import { z } from "zod";
-import {
-  allowedNetworkCodes,
-  assertAllowedNetwork,
-  GAM_FORECAST_RPS,
-  GAM_RPS,
-  GAM_SOAP_API_VERSION,
-  getDiscoveryPin,
-  getNetworkCode,
-  hasCredentials,
-} from "../config.js";
+import { GAM_FORECAST_RPS, GAM_RPS, GAM_SOAP_API_VERSION, allowedNetworkCodes, getDiscoveryPin, hasCredentials, resolveNetwork } from "../config.js";
 import { restGet, idFromResourceName } from "../gam/rest/client.js";
 import { defineTool } from "./registry.js";
 
@@ -39,8 +30,7 @@ export const networkInfoTool = defineTool({
       .describe("Network to inspect. Default: the configured production network. Must be on the allowlist."),
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const network = (await restGet(`networks/${networkCode}`, networkCode)) as RestNetwork;
     const pin = getDiscoveryPin();
     return {

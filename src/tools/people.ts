@@ -1,12 +1,13 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { restGet, restListAll, idFromResourceName } from "../gam/rest/client.js";
 import { and, cond, contains, inList, or } from "../gam/rest/filter.js";
 import { page } from "../gam/shape.js";
 import { GamError } from "../gam/errors.js";
 import { soapCall, child, children, text } from "../gam/soap/client.js";
 import { statementXml, MAX_PAGE_SIZE } from "../gam/soap/statement.js";
-import { defineTool } from "./registry.js";
+import { defineTool, networkCodeInput } from "./registry.js";
+import { defineRestListTool } from "./rest-list.js";
 
 /**
  * I2 gam_teams (REST) · I3 gam_users (REST users.list since rev 20261203; team
@@ -24,7 +25,7 @@ interface RestTeam {
   status?: string;
 }
 
-export const teamsTool = defineTool({
+export const teamsTool = defineRestListTool({
   name: "gam_teams",
   description:
     "MODE: read-only. UI: **Admin → Access & authorization**. List/search the network's teams: id, name, description, access type, all-companies/" +
@@ -34,35 +35,23 @@ export const teamsTool = defineTool({
   inputSchema: {
     search: z.string().optional().describe("Substring match on team name."),
     status: z.enum(["ACTIVE", "INACTIVE"]).optional().describe("Only this status. Default: all."),
-    limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
-    page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
-  handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
-    const limit = (args.limit as number | undefined) ?? 50;
-    const filter = and(
-      (args.search as string | undefined) ? contains("displayName", args.search as string) : undefined,
-      (args.status as string | undefined) ? cond("status", "=", args.status as string) : undefined,
-    );
-    const { items, totalSize, exhausted, nextPageToken } = await restListAll<RestTeam>(
-      `networks/${networkCode}/teams`,
-      networkCode,
-      "teams",
-      { filter: filter || undefined, maxItems: limit, pageToken: args.page_token as string | undefined },
-    );
-    const rows = items.map((t) => ({
-      id: idFromResourceName(t.name),
-      name: t.displayName,
-      description: t.description,
-      accessType: t.accessType,
-      allCompaniesAccess: t.allCompaniesAccess ?? false,
-      allInventoryAccess: t.allInventoryAccess ?? false,
-      status: t.status,
-    }));
-    return { networkCode, ...page(rows, { limit, total: totalSize, hasMore: !exhausted }), ...(nextPageToken ? { next_page_token: nextPageToken } : {}) };
-  },
+  resource: "teams",
+  pageTokenDescription: "Continuation token from the previous page's next_page_token.",
+  filter: ({ args }) =>
+    and(
+      args.search ? contains("displayName", args.search as string) : undefined,
+      args.status ? cond("status", "=", args.status as string) : undefined,
+    ),
+  row: (t: RestTeam) => ({
+    id: idFromResourceName(t.name),
+    name: t.displayName,
+    description: t.description,
+    accessType: t.accessType,
+    allCompaniesAccess: t.allCompaniesAccess ?? false,
+    allInventoryAccess: t.allInventoryAccess ?? false,
+    status: t.status,
+  }),
 });
 
 interface RestUser {
@@ -178,11 +167,10 @@ export const usersTool = defineTool({
     include_teams: z.boolean().optional().describe("Attach each user's team ids (one extra lookup)."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
     page_token: z.string().optional().describe("Continue a previous listing."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const limit = (args.limit as number | undefined) ?? 50;
     const users = `networks/${networkCode}/users`;
 

@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { restGet, restListAll, idFromResourceName } from "../gam/rest/client.js";
 import { and, cond, contains } from "../gam/rest/filter.js";
-import { deliveredBlock, page, toNum, VIEWABLE_UNAVAILABLE_NOTE } from "../gam/shape.js";
+import { deliveredBlock, page, VIEWABLE_UNAVAILABLE_NOTE } from "../gam/shape.js";
 import { creativeFlagMeaning } from "../gam/flags.js";
 import { goalBlock } from "../gam/line-item-settings.js";
-import { defineTool } from "./registry.js";
+import { defineTool, networkCodeInput } from "./registry.js";
 
 /**
  * D3 gam_find_orders · D4 gam_get_order — REST orders (read-only).
@@ -98,11 +98,10 @@ export const findOrdersTool = defineTool({
     include_archived: z.boolean().optional().describe("Default false."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
     page_token: z.string().optional().describe("Continue a previous listing."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const limit = (args.limit as number | undefined) ?? 50;
     for (const key of ["advertiser_id", "team_id", "trafficker_user_id"] as const) {
       if (args[key]) assertId(key, args[key] as string);
@@ -152,11 +151,10 @@ export const getOrderTool = defineTool({
   inputSchema: {
     order_id: z.string().min(1).describe("The GAM order id."),
     include_line_items: z.boolean().optional().describe("Include line-item rows (default true, up to 200)."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const orderId = args.order_id as string;
     assertId("order_id", orderId);
 

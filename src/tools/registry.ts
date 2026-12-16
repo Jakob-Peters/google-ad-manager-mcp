@@ -16,6 +16,12 @@ import { annotationsFor, metaFor } from "./groups.js";
  *   access-control proxies can tell read / reporting / write apart
  */
 
+/** The `network_code` input every tool takes; resolveNetwork() reads it. */
+export const networkCodeInput = z
+  .string()
+  .optional()
+  .describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed.");
+
 export interface ToolContext {
   /**
    * Ask the USER (not the model) to confirm, through the client's own dialog

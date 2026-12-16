@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { idFromResourceName, restGet, restListAll } from "../gam/rest/client.js";
 import { and, cond, contains } from "../gam/rest/filter.js";
 import { moneyFromRest, toNum, type Money } from "../gam/shape.js";
 import { goalBlock, type GoalBlock } from "../gam/line-item-settings.js";
-import { defineTool } from "./registry.js";
+import { defineTool, networkCodeInput } from "./registry.js";
 import { defineRestListTool } from "./rest-list.js";
 
 /**
@@ -210,11 +210,10 @@ export const getProposalTool = defineTool({
     "delivering line items (lineItemId → gam_get_line_item / gam_check_pacing).",
   inputSchema: {
     proposal_id: z.string().regex(/^\d+$/).describe("The proposal id (gam_find_proposals)."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const proposalName = `networks/${networkCode}/proposals/${args.proposal_id as string}`;
 
     const [raw, lines] = await Promise.all([

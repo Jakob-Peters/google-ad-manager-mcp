@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { restListAll, idFromResourceName } from "../gam/rest/client.js";
 import { capped, renderPath, page } from "../gam/shape.js";
-import { defineTool } from "./registry.js";
+import { defineTool, networkCodeInput } from "./registry.js";
 
 /**
  * F1 gam_ad_unit_tree — the ad-unit hierarchy (cached 1h per network).
@@ -110,11 +110,10 @@ export const adUnitTreeTool = defineTool({
     limit: z.number().int().min(1).max(1000).optional().describe("Default 100."),
     offset: z.number().int().min(0).optional().describe("Rows to skip, from the previous page's nextOffset. Default 0."),
     refresh: z.boolean().optional().describe("Bypass the 1h cache."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const cache = await loadAdUnits(networkCode, Boolean(args.refresh));
 
     const search = (args.search as string | undefined)?.toLowerCase();
@@ -154,7 +153,7 @@ export const adUnitTreeTool = defineTool({
 });
 
 /** Edit distance, for "did you mean" on a search that found nothing. */
-function distance(a: string, b: string): number {
+export function distance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     const cur = [i];

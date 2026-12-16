@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { restGet, restListAll, idFromResourceName } from "../gam/rest/client.js";
 import { and, cond, contains } from "../gam/rest/filter.js";
 import { capped, page } from "../gam/shape.js";
 import { soapCall, text } from "../gam/soap/client.js";
 import { downloadGamExport } from "../gam/auth.js";
-import { defineTool } from "./registry.js";
+import { defineTool, networkCodeInput } from "./registry.js";
 
 /**
  * I7 gam_ads_txt_diagnostics — MCM supply-chain/ads.txt diagnostics (SOAP;
@@ -90,11 +90,10 @@ export const adsTxtDiagnosticsTool = defineTool({
       .describe("Only rows whose OVERALL authorization status equals this (see `summary` for the values present)."),
     search: z.string().optional().describe("Substring match on the domain."),
     limit: z.number().int().min(1).max(1000).optional().describe("Row cap (default 100). `summary` always covers every row."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const limit = (args.limit as number | undefined) ?? 100;
     const result = await soapCall({
       service: "AdsTxtService",
@@ -212,11 +211,10 @@ export const creativeTemplatesTool = defineTool({
     type: z.enum(["STANDARD", "CUSTOM"]).optional().describe("STANDARD = templates included in Ad Manager by default; CUSTOM = templates created by a user in the network. Default: both."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
     page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
 
     const shape = (t: RestCreativeTemplate, includeSnippet: boolean) => ({
       id: idFromResourceName(t.name),

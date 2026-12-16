@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { restListAll, idFromResourceName } from "../gam/rest/client.js";
 import { and, cond, contains } from "../gam/rest/filter.js";
 import { capped, toNum } from "../gam/shape.js";
-import { defineTool } from "./registry.js";
+import { distance } from "./inventory.js";
+import { defineTool, networkCodeInput } from "./registry.js";
 
 /**
  * V3-D4 gam_find_advertiser — the entry point an agent actually reaches for.
@@ -43,26 +44,8 @@ interface RestOrderRow {
   totalClicksDelivered?: string;
 }
 
-/** Levenshtein, capped — we only care whether it is small. */
-export function editDistance(a: string, b: string): number {
-  if (a === b) return 0;
-  const m = a.length;
-  const n = b.length;
-  if (Math.abs(m - n) > 4) return 99;
-  let prev = Array.from({ length: n + 1 }, (_, i) => i);
-  for (let i = 1; i <= m; i += 1) {
-    const cur = [i, ...Array<number>(n).fill(0)];
-    for (let j = 1; j <= n; j += 1) {
-      cur[j] = Math.min(
-        prev[j]! + 1,
-        cur[j - 1]! + 1,
-        prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1),
-      );
-    }
-    prev = cur;
-  }
-  return prev[n]!;
-}
+/** Edit distance, capped — we only care whether it is small. */
+export const editDistance = (a: string, b: string): number => (Math.abs(a.length - b.length) > 4 ? 99 : distance(a, b));
 
 /** Spelling variants are rare and high-signal — they never lose a slot to a substring hit. */
 const NEAR_MATCH_SLOTS = 5;
@@ -179,11 +162,10 @@ export const findAdvertiserTool = defineTool({
     include_orders: z.boolean().optional().describe("Attach each advertiser's orders (default true)."),
     include_archived_orders: z.boolean().optional().describe("Default false."),
     max_advertisers: z.number().int().min(1).max(25).optional().describe("Exact/substring matches to return (default 8); up to 5 spelling-variant matches are added on top."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const query = String(args.name ?? args.search ?? "").trim();
     if (query.length < 2) throw new Error("gam_find_advertiser needs name (or search): at least 2 characters.");
     const maxAdvertisers = (args.max_advertisers as number | undefined) ?? 8;

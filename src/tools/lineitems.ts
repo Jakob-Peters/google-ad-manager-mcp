@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { restGet, restListAll, idFromResourceName } from "../gam/rest/client.js";
 import { and, cond, contains } from "../gam/rest/filter.js";
-import { deliveredBlock, deliverySeriesDates, VIEWABLE_UNAVAILABLE_NOTE, moneyFromRest, page, toNum, type Money } from "../gam/shape.js";
+import { datedSeries, deliveredBlock, VIEWABLE_UNAVAILABLE_NOTE, moneyFromRest, page, type Money } from "../gam/shape.js";
 import { networkMeta, dayBounds } from "../gam/network-meta.js";
 import { deliverySettings, goalBlock, limitsOf, type GoalBlock, type RestDeliverySettings } from "../gam/line-item-settings.js";
 import { creativeFlagMeaning } from "../gam/flags.js";
-import { defineTool } from "./registry.js";
+import { defineTool, networkCodeInput } from "./registry.js";
 
 /**
  * D1 gam_find_line_items · D2 gam_get_line_item — REST lineItems (read-only,
@@ -159,11 +159,10 @@ export const findLineItemsTool = defineTool({
     include_archived: z.boolean().optional().describe("Default false."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
     page_token: z.string().optional().describe("Continue a previous listing."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const limit = (args.limit as number | undefined) ?? 50;
     if (args.order_id) assertId("order_id", args.order_id as string);
     const liveOn = args.live_on_date as string | undefined;
@@ -220,11 +219,10 @@ export const getLineItemTool = defineTool({
   inputSchema: {
     line_item_id: z.string().min(1).describe("The GAM line item id."),
     include_targeting: z.boolean().optional().describe("Include the full targeting object (default true)."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     assertId("line_item_id", args.line_item_id as string);
     const li = (await restGet(`networks/${networkCode}/lineItems/${args.line_item_id as string}`, networkCode)) as RestLineItem;
 
@@ -256,15 +254,7 @@ export const getLineItemTool = defineTool({
       })),
       deliverySettings: deliverySettings(li),
       deliveryIndicator: li.deliveryIndicator,
-      // same DATED shape as gam_check_pacing and gam_diagnose_line_item — an
-      // undated array here while the other two are dated is the cross-tool
-      // inconsistency this remediation exists to remove
-      dailyDelivery: (() => {
-        const units = (li.stats?.deliveryData ?? []).map(Number);
-        if (units.length === 0) return undefined;
-        const dates = deliverySeriesDates(new Date(), timeZoneId, units.length);
-        return units.map((u, i) => ({ date: dates[i]!, units: u }));
-      })(),
+      dailyDelivery: datedSeries(li.stats?.deliveryData, new Date(), timeZoneId),
       ...(li.stats?.deliveryData?.length ? {} : { dailyDeliveryNote: "GAM sends no 7-day series on this line item; gam_check_pacing fetches it from a report" }),
       appliedLabels: li.appliedLabels ?? [],
       customFieldValues: li.customFieldValues ?? [],

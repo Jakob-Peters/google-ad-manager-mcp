@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idFromResourceName } from "../gam/rest/client.js";
 import { cond } from "../gam/rest/filter.js";
+import { isoDate, type RawRange } from "../gam/rest/forecast.js";
 import { capped, toNum } from "../gam/shape.js";
 import { defineRestListTool } from "./rest-list.js";
 
@@ -12,12 +13,7 @@ import { defineRestListTool } from "./rest-list.js";
  * Both REST since rev 20261203 (were SOAP AdjustmentService / LineItemTemplateService).
  */
 
-type RawDate = { year?: number; month?: number; day?: number };
-type RawRange = { startDate?: RawDate; endDate?: RawDate };
-
-const isoDate = (d: RawDate | undefined) =>
-  d?.year && d.month && d.day ? `${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}` : undefined;
-const range = (r: RawRange | undefined) => (r ? { startDate: isoDate(r.startDate), endDate: isoDate(r.endDate) } : undefined);
+const range = (r: RawRange) => (r ? { startDate: isoDate(r.startDate), endDate: isoDate(r.endDate) } : undefined);
 const longs = (values: string[] | undefined) => (values ?? []).map((v) => toNum(v)).filter((n): n is number => n !== undefined);
 
 interface RawSegmentOrAdjustment {

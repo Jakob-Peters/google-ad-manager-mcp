@@ -1,18 +1,18 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { restGet, restListAll, idFromResourceName } from "../gam/rest/client.js";
 import { cond } from "../gam/rest/filter.js";
 import { networkMeta } from "../gam/network-meta.js";
 import { pqlSelect } from "../gam/soap/pql.js";
 import { getAvailabilityForecastById } from "../gam/rest/forecast.js";
-import { toNum, capped } from "../gam/shape.js";
+import { toNum, capped, formatDateInZone } from "../gam/shape.js";
 import { creativeFlagMeaning } from "../gam/flags.js";
 import { fillDeliverySeries } from "../gam/delivery-series.js";
 import { deliveryRestrictions, deliverySettings, limitsOf, type RestDeliverySettings } from "../gam/line-item-settings.js";
 import { fetchLicas, fetchCreatives, type CreativeRow } from "./creatives-lica.js";
-import { computePacing, type PacingRow } from "./pacing.js";
+import { computePacing, isProblemRow, PACING_FIELDS, type PacingRow } from "./pacing.js";
 import { resolveUserNames } from "./pql.js";
-import { defineTool } from "./registry.js";
+import { defineTool, networkCodeInput } from "./registry.js";
 
 /**
  * E1 gam_diagnose_line_item — composite troubleshooter. Runs the checks a
@@ -391,11 +391,8 @@ export function licaFlightEnded(endTime: string | undefined, now: Date): boolean
   return Number.isFinite(ms) && ms < now.getTime() - 86_400_000;
 }
 
-function localDate(msEpoch: number, timeZoneId: string): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: timeZoneId, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(msEpoch));
-}
-
-async function recentChanges(networkCode: string, lineItemId: string, timeZoneId: string, now: Date): Promise<Check> {
+async function recentChanges(networkCode: string, entityType: "LINE_ITEM" | "ORDER", id: string, timeZoneId: string, now: Date): Promise<Check> {
+  const level = entityType === "ORDER" ? "order-level " : "";
   try {
     const { rows } = await pqlSelect({
       selectText: "SELECT Id, ChangeDateTime, Operation, UserId FROM Change_History",
@@ -403,17 +400,17 @@ async function recentChanges(networkCode: string, lineItemId: string, timeZoneId
         where: "ChangeDateTime >= :start AND ChangeDateTime <= :end AND EntityType = :et AND EntityId = :id",
         values: {
           // today plus the 6 prior local days = a 7-calendar-day window
-          start: { dateTime: `${localDate(now.getTime() - 6 * 86_400_000, timeZoneId)}T00:00:00`, timeZoneId },
-          end: { dateTime: `${localDate(now.getTime(), timeZoneId)}T23:59:59`, timeZoneId },
-          et: "LINE_ITEM",
-          id: Number(lineItemId),
+          start: { dateTime: `${formatDateInZone(new Date(now.getTime() - 6 * 86_400_000), timeZoneId)}T00:00:00`, timeZoneId },
+          end: { dateTime: `${formatDateInZone(now, timeZoneId)}T23:59:59`, timeZoneId },
+          et: entityType,
+          id: Number(id),
         },
         orderBy: "ChangeDateTime DESC",
         limit: 10,
       },
       networkCode,
     });
-    if (rows.length === 0) return { check: "recent_changes", status: "INFO", detail: "no changes in the last 7 days" };
+    if (rows.length === 0) return { check: "recent_changes", status: "INFO", detail: `no ${level}changes in the last 7 days` };
     const userIds = [...new Set(rows.map((r) => String(r[3] ?? "")).filter(Boolean))];
     const names = await resolveUserNames(networkCode, userIds).catch(() => new Map<string, string>());
     const entries = rows.map((r) => ({
@@ -424,7 +421,7 @@ async function recentChanges(networkCode: string, lineItemId: string, timeZoneId
     return {
       check: "recent_changes",
       status: "INFO",
-      detail: `${rows.length === 10 ? "10+" : rows.length} change(s) in the last 7 days — latest by ${entries[0]!.user} at ${entries[0]!.time}`,
+      detail: `${rows.length === 10 ? "10+" : rows.length} ${level}change(s) in the last 7 days — latest by ${entries[0]!.user} at ${entries[0]!.time}`,
       data: { truncated: rows.length === 10, entries },
     };
   } catch (error) {
@@ -488,11 +485,10 @@ export const diagnoseLineItemTool = defineTool({
   inputSchema: {
     line_item_id: z.string().regex(/^\d+$/).describe("The GAM line item id."),
     include_forecast: z.boolean().optional().describe("Also run a contention forecast (default false — uses forecast quota)."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const lineItemId = args.line_item_id as string;
     if (!Number.isSafeInteger(Number(lineItemId))) throw new Error("line_item_id exceeds the safe integer range");
     const now = new Date();
@@ -540,12 +536,14 @@ export const diagnoseLineItemTool = defineTool({
     if (associations) checks.push(...checkCreatives(li, associations, { sizesKnown: creativeJoinOk }));
     else checks.push({ check: "creatives", status: "SKIPPED", detail: "creative associations could not be fetched" });
     checks.push(checkTargeting(li));
+    // started before the series report, which spends seconds waiting on GAM; both catch their own errors
+    const changes = recentChanges(networkCode, "LINE_ITEM", lineItemId, meta.timeZoneId, now);
+    const contention = args.include_forecast ? contentionCheck(networkCode, lineItemId, li) : undefined;
     await fillDeliverySeries(networkCode, [li], meta.timeZoneId, now);
     const pacing = computePacing(li, now, meta.timeZoneId);
     checks.push(checkPacingVerdict(pacing), checkDeliverySettings(li, pacing));
-    checks.push(await recentChanges(networkCode, lineItemId, meta.timeZoneId, now));
-    if (args.include_forecast) checks.push(await contentionCheck(networkCode, lineItemId, li));
-    else checks.push({ check: "inventory_contention", status: "SKIPPED", detail: "not requested (include_forecast=false)" });
+    checks.push(await changes);
+    checks.push((await contention) ?? { check: "inventory_contention", status: "SKIPPED", detail: "not requested (include_forecast=false)" });
 
     const fails = checks.filter((c) => c.status === "FAIL");
     const warns = checks.filter((c) => c.status === "WARN");
@@ -557,9 +555,7 @@ export const diagnoseLineItemTool = defineTool({
     // A verdict must be falsifiable in-band: ship the delivery evidence the
     // judgement rests on, and refuse to call something BROKEN when it is
     // demonstrably serving. `pacing` already holds GAM's own last-7-days
-    // delivery array (from a report where GAM sends none) — this used to be computed and then discarded, which is
-    // how a high-volume deal got reported as BROKEN with no figures in the
-    // payload to contradict it. GAM does not always return the series; when it
+    // delivery array (from a report where GAM sends none). GAM does not always return the series; when it
     // is missing, recent delivery is UNKNOWN, never zero.
     const recent = pacing.dailyDelivery ?? [];
     const deliveredLast7Days =
@@ -602,9 +598,6 @@ export const diagnoseLineItemTool = defineTool({
  * and who changed the order recently. GAM facts only (isolation principle).
  */
 
-const ORDER_PACING_FIELDS =
-  "name,displayName,order,orderDisplayName,lineItemType,status,costType,startTime,endTime,endTimeUnlimited,goal,stats,deliveryIndicator,missingCreatives,archived";
-
 export const diagnoseOrderTool = defineTool({
   name: "gam_diagnose_order",
   description:
@@ -617,11 +610,10 @@ export const diagnoseOrderTool = defineTool({
     "Per-line-item depth: gam_diagnose_line_item.",
   inputSchema: {
     order_id: z.string().regex(/^\d+$/).describe("The GAM order id."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const orderId = args.order_id as string;
     if (!Number.isSafeInteger(Number(orderId))) throw new Error("order_id exceeds the safe integer range");
     const now = new Date();
@@ -632,7 +624,7 @@ export const diagnoseOrderTool = defineTool({
       restListAll<Parameters<typeof computePacing>[0]>(`networks/${networkCode}/lineItems`, networkCode, "lineItems", {
         filter: cond("order", "=", `networks/${networkCode}/orders/${orderId}`),
         maxItems: 200,
-        params: { $fields: `nextPageToken,totalSize,lineItems(${ORDER_PACING_FIELDS})` },
+        params: { $fields: `nextPageToken,totalSize,lineItems(${PACING_FIELDS},archived)` },
       }).catch(() => undefined),
       networkMeta(networkCode).catch(() => ({ timeZoneId: "UTC", rootAdUnitId: undefined, tzAssumed: true })),
     ]);
@@ -709,7 +701,7 @@ export const diagnoseOrderTool = defineTool({
       checks.push({ check: "line_items", status: "SKIPPED", detail: "line items could not be fetched" });
     }
 
-    checks.push(await orderRecentChanges(networkCode, orderId, meta.timeZoneId, now));
+    checks.push(await recentChanges(networkCode, "ORDER", orderId, meta.timeZoneId, now));
 
     const fails = checks.filter((c) => c.status === "FAIL");
     const warns = checks.filter((c) => c.status === "WARN");
@@ -717,13 +709,7 @@ export const diagnoseOrderTool = defineTool({
     // a HEALTHY verdict over checks that never ran must say so (mirrors gam_diagnose_line_item)
     const orderSkipped = checks.filter((c) => c.status === "SKIPPED").map((c) => c.check);
     const problemRows = pacingRows
-      .filter(
-        (r) =>
-          r.verdict === "AT_RISK" ||
-          r.verdict === "BEHIND" ||
-          r.verdict === "UNDER_DELIVERED" ||
-          (r.missingCreatives && creativeFlagMeaning(r.type).meaningful),
-      )
+      .filter(isProblemRow)
       .map((r) => ({
         id: r.id,
         name: r.name,
@@ -761,35 +747,3 @@ export const diagnoseOrderTool = defineTool({
     };
   },
 });
-
-async function orderRecentChanges(networkCode: string, orderId: string, timeZoneId: string, now: Date): Promise<Check> {
-  try {
-    const { rows } = await pqlSelect({
-      selectText: "SELECT Id, ChangeDateTime, Operation, UserId FROM Change_History",
-      statement: {
-        where: "ChangeDateTime >= :start AND ChangeDateTime <= :end AND EntityType = :et AND EntityId = :id",
-        values: {
-          start: { dateTime: `${localDate(now.getTime() - 6 * 86_400_000, timeZoneId)}T00:00:00`, timeZoneId },
-          end: { dateTime: `${localDate(now.getTime(), timeZoneId)}T23:59:59`, timeZoneId },
-          et: "ORDER",
-          id: Number(orderId),
-        },
-        orderBy: "ChangeDateTime DESC",
-        limit: 10,
-      },
-      networkCode,
-    });
-    if (rows.length === 0) return { check: "recent_changes", status: "INFO", detail: "no order-level changes in the last 7 days" };
-    const userIds = [...new Set(rows.map((r) => String(r[3] ?? "")).filter(Boolean))];
-    const names = await resolveUserNames(networkCode, userIds).catch(() => new Map<string, string>());
-    const entries = rows.map((r) => ({ time: r[1], operation: r[2], user: names.get(String(r[3] ?? "")) ?? String(r[3] ?? "unknown") }));
-    return {
-      check: "recent_changes",
-      status: "INFO",
-      detail: `${rows.length === 10 ? "10+" : rows.length} order-level change(s) in the last 7 days — latest by ${entries[0]!.user} at ${entries[0]!.time}`,
-      data: { truncated: rows.length === 10, entries },
-    };
-  } catch (error) {
-    return { check: "recent_changes", status: "SKIPPED", detail: `change log unavailable (${error instanceof Error ? error.message : "error"})` };
-  }
-}

@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { restListAll, idFromResourceName } from "../gam/rest/client.js";
 import { and, cond, contains } from "../gam/rest/filter.js";
 import { page } from "../gam/shape.js";
-import { defineTool } from "./registry.js";
+import { defineTool, networkCodeInput } from "./registry.js";
 
 /** @gam-schema GeoTarget */
 interface RestGeoTarget {
@@ -36,11 +36,10 @@ export const geoLookupTool = defineTool({
       .optional()
       .describe("Restrict to one country (CLDR region code, e.g. DE, US, DK)."),
     limit: z.number().int().min(1).max(100).optional().describe("Max results per search term (default 10)."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const wanted = normalizeType(args.type as string | undefined);
     const country = args.country_code ? cond("regionCode", "=", args.country_code as string) : undefined;
     const limit = (args.limit as number | undefined) ?? 10;

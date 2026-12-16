@@ -47,7 +47,6 @@ export const videoContentTool = defineRestListTool<ContentRaw, Record<string, un
   },
   defaultLimit: 50,
   resource: (ctx) => CONTENT_KINDS[(ctx.args.kind as keyof typeof CONTENT_KINDS) ?? "content"],
-  itemsKey: (ctx) => CONTENT_KINDS[(ctx.args.kind as keyof typeof CONTENT_KINDS) ?? "content"],
   filter: (ctx) =>
     and(
       ctx.args.search ? contains("displayName", ctx.args.search as string) : undefined,

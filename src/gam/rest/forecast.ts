@@ -437,9 +437,9 @@ export async function getDeliveryForecastByIds(
 // ---------- traffic data ----------
 
 type RawDate = { year?: number; month?: number; day?: number } | undefined;
-type RawRange = { startDate?: RawDate; endDate?: RawDate } | undefined;
+export type RawRange = { startDate?: RawDate; endDate?: RawDate } | undefined;
 
-const isoDate = (d: RawDate) =>
+export const isoDate = (d: RawDate) =>
   d?.year && d.month && d.day ? `${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}` : undefined;
 
 const restDate = (iso: string) => {

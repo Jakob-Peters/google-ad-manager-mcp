@@ -103,6 +103,13 @@ export function assertAllowedNetwork(networkCode: string): void {
   }
 }
 
+/** The network a tool call addresses: `network_code` or the configured one, always checked against the allowlist. */
+export function resolveNetwork(args: Record<string, unknown>): string {
+  const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
+  assertAllowedNetwork(networkCode);
+  return networkCode;
+}
+
 function numericEnv(name: string, fallback: number): number {
   const raw = optionalEnv(name);
   if (!raw) return fallback;

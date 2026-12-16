@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { assertAllowedNetwork, getNetworkCode } from "../config.js";
+import { resolveNetwork } from "../config.js";
 import { restListAll, idFromResourceName } from "../gam/rest/client.js";
 import { and, cond, contains } from "../gam/rest/filter.js";
 import { page, moneyFromRest, type Money } from "../gam/shape.js";
-import { defineTool } from "./registry.js";
+import { defineTool, networkCodeInput } from "./registry.js";
+import { defineRestListTool } from "./rest-list.js";
 
 /**
  * H3 gam_private_auctions — private auctions + their deals (REST).
@@ -58,11 +59,10 @@ export const privateAuctionsTool = defineTool({
     include_deals: z.boolean().optional().describe("Attach deals (default false; automatic with auction_id)."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
     page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
+    network_code: networkCodeInput,
   },
   handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
+    const networkCode = resolveNetwork(args);
     const limit = (args.limit as number | undefined) ?? 50;
     const auctionId = args.auction_id as string | undefined;
     if (auctionId && !Number.isSafeInteger(Number(auctionId))) throw new Error("auction_id exceeds the safe integer range");
@@ -151,7 +151,7 @@ interface RestLabel {
   active?: boolean;
 }
 
-export const labelsTool = defineTool({
+export const labelsTool = defineRestListTool({
   name: "gam_labels",
   description:
     "MODE: read-only. The network's labels: id, name, description, types (AD_EXCLUSION/COMPETITIVE_EXCLUSION/" +
@@ -161,36 +161,21 @@ export const labelsTool = defineTool({
   inputSchema: {
     search: z.string().optional().describe("Substring match on label name."),
     include_inactive: z.boolean().optional().describe("Default false."),
-    limit: z.number().int().min(1).max(500).optional().describe("Default 100."),
-    page_token: z.string().optional().describe("Continuation token from the previous page's next_page_token."),
-    network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
-  handler: async (args) => {
-    const networkCode = (args.network_code as string | undefined) ?? getNetworkCode();
-    assertAllowedNetwork(networkCode);
-    const limit = (args.limit as number | undefined) ?? 100;
-    const filter = and(
-      (args.search as string | undefined) ? contains("displayName", args.search as string) : undefined,
+  resource: "labels",
+  defaultLimit: 100,
+  pageTokenDescription: "Continuation token from the previous page's next_page_token.",
+  filter: ({ args }) =>
+    and(
+      args.search ? contains("displayName", args.search as string) : undefined,
       args.include_inactive ? undefined : cond("active", "=", true),
-    );
-    const { items, totalSize, exhausted, nextPageToken } = await restListAll<RestLabel>(
-      `networks/${networkCode}/labels`,
-      networkCode,
-      "labels",
-      { filter: filter || undefined, maxItems: limit, pageToken: args.page_token as string | undefined },
-    );
-    const rows = items.map((l) => ({
-      id: idFromResourceName(l.name),
-      name: l.displayName,
-      description: l.description || undefined,
-      types: l.types ?? [],
-      active: l.active ?? true,
-    }));
-    return {
-      networkCode,
-      ...(args.include_inactive ? {} : { defaults_applied: ["include_inactive not set → active labels only"] }),
-      ...page(rows, { limit, total: totalSize, hasMore: !exhausted }),
-      ...(nextPageToken ? { next_page_token: nextPageToken } : {}),
-    };
-  },
+    ),
+  row: (l: RestLabel) => ({
+    id: idFromResourceName(l.name),
+    name: l.displayName,
+    description: l.description || undefined,
+    types: l.types ?? [],
+    active: l.active ?? true,
+  }),
+  extra: (_rows, { args }) => (args.include_inactive ? {} : { defaults_applied: ["include_inactive not set → active labels only"] }),
 });
