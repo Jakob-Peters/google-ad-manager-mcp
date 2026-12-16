@@ -7,7 +7,7 @@ description: Review the ad unit setup of a site, app or branch of the Google Ad 
 
 ## Before you start
 
-1. **Profile.** Load `./gam-profile.md`, else `~/.claude/gam-profile.md`, else a "GAM profile" block in the conversation or project instructions. If its `network_code` differs from `gam_network_info`, ignore it and say so. Apply its scope, `non_paid` and the rules in its Notes (non-paid revenue is on paper only: leave it out of rankings and eCPM), `fill_floor`, `min_volume`, exclusions and `site_mapping`. No profile: compare each unit to its class median on this network, say so in one line, and suggest the `gam-setup` skill.
+1. **Profile.** Load `./gam-profile.md`, else `~/.claude/gam-profile.md`, else a "GAM profile" block in the conversation or project instructions. If its `network_code` differs from `gam_network_info`, ignore it and say so. Apply its scope, `non_paid` and the rules in its Notes (non-paid revenue is on paper only: leave it out of rankings and eCPM. `AD_REQUESTS` does not combine with name filters: fetch the non-paid revenue in its own report with `CONTAINS` and subtract it), `fill_floor`, `min_volume`, exclusions and `site_mapping`. No profile: compare each unit to its class median on this network, say so in one line, and suggest the `gam-setup` skill.
 **Profile to report settings** (reuse in every report call so windows and peers stay comparable):
 - Inventory in scope: `where INVENTORY_TYPE_NAME IN [...]` (web display = `Desktop web`, `Mobile web`; app = `Mobile app`; video = `In-stream video`).
 - Exclusions: `where AD_UNIT_ID_ALL_LEVEL NOT_IN [ad_unit_ids]`.
@@ -35,14 +35,14 @@ Check names with `gam_report_metadata report_type: HISTORICAL` first; if a dimen
 
 ### 4. Judge
 - **Sizes**: configured (step 2) vs delivered (report B). Configured, never delivered = demand or eligibility gap. Delivered, not configured = out-of-page, size overrides or line item size overrides; investigate. Sizes siblings carry that this unit lacks; premium sizes clearing cheaper than standard ones.
-- **Fill by class**: classify each unit (in-page, anchor or sticky, interstitial, out-of-page, video). Compare fill only within a class, to the class median computed now across the network (or the profile's `fill_floor`). The median comes from report A. Interstitial and out-of-page units report `UNFILLED_IMPRESSIONS` = 0: use `FILL_RATE`, never requests minus impressions.
+- **Fill by class**: classify each unit (in-page, anchor or sticky, interstitial, out-of-page, video). Compare fill only within a class, to the class median computed now across the network (or the profile's `fill_floor`). The median comes from report A, over units above `min_volume` (none set: 1,000 requests). Interstitial and out-of-page units report `UNFILLED_IMPRESSIONS` = 0: use `FILL_RATE`, never requests minus impressions.
 - **Stopped units** (report C): requests near zero since a date. Always a finding, whatever the tree below says: give the date and the loss per day, and if `gam_change_history` shows nothing, ask the user to check their own change log for that date, in case it was removed on purpose.
 - **Zero-demand tree** for every other unit with requests but little fill:
   1. `explicitlyTargeted`? Only line items naming it can serve: by design.
   2. Frequency cap or a label that blocks demand? Intended.
   3. Within its class norm? Not a finding.
   4. Otherwise a genuine finding: check sizes, `gam_pricing_rules` covering the unit (a floor above market clears nothing; `full_inventory: true` lists every covered unit), and `gam_change_history entity_type: AD_UNIT` for the window.
-- **Dead and stray units**: active units with no requests in the window (candidates to archive); `gam_suggested_ad_units` under this branch (requests for undefined codes; impressions roll up to the parent, so this is an attribution defect, not lost revenue).
+- **Dead and stray units**: active units with no requests in the window (candidates to archive); `gam_suggested_ad_units` under this branch (no filter: match its ids in `existingPathAdUnitIds`; requests for undefined codes; impressions roll up to the parent, so this is an attribution defect, not lost revenue).
 - **Placements**: units in no placement can be missed by placement-targeted campaigns; placements that include inactive units.
 - **Viewability** per unit (Σviewable ÷ Σmeasurable) against the profile target; mark units with no measurable impressions as "not measured", never 0%.
 

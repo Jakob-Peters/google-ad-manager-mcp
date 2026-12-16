@@ -14,7 +14,7 @@ The job is to tell a broken setup apart from a normal bad day. A tag failure cos
    - Inventory in scope: `where INVENTORY_TYPE_NAME IN [...]` (web display = `Desktop web`, `Mobile web`; app = `Mobile app`; video = `In-stream video`).
    - Exclusions: `where AD_UNIT_ID_ALL_LEVEL NOT_IN [ad_unit_ids]`.
    - Site grouping: the profile's `site_mapping`; with no profile, level-1 ad units (`AD_UNIT_ID_LEVEL_1`, `AD_UNIT_NAME_LEVEL_1`), because GAM's `SITE` dimension is often unattributed for most traffic.
-   - Non-paid campaigns (`non_paid`): take their revenue out before comparing revenue or eCPM; their impressions are real, so keep those. Reports A and B cannot show it, so run A's dimensions plus `LINE_ITEM_TYPE_NAME` once more with `CONTAINS` the marker, and subtract it per site and from the matching line item types. All of it sits in "Ad server" in report B. Marker in two name fields: a second report with `NOT_CONTAINS` on the first field and `CONTAINS` on the other, so nothing counts twice.
+   - Non-paid campaigns (`non_paid`): take their revenue out before comparing revenue or eCPM; their impressions are real, so keep those. Reports A, B and C cannot show it, so run A's dimensions plus `LINE_ITEM_TYPE_NAME` once more with `CONTAINS` the marker, and subtract it per site and from the matching line item types. Before you call a price drop on a single unit, check it for that unit too. All of it sits in "Ad server" in report B. Marker in two name fields: a second report with `NOT_CONTAINS` on the first field and `CONTAINS` on the other, so nothing counts twice.
    - Thresholds: `outage_drop`, `volume_drop_alert`, `ecpm_drop_alert`, `min_volume` (blank: 5,000 ad requests a day, and say so).
 3. **Mode.** Break check (default, daily: yesterday vs the same weekday last week and the trailing 7-day average) or drift check (weekly: the last 8 complete weeks). Say which in one line.
 
@@ -48,7 +48,7 @@ Compare yesterday with both the same weekday last week and the trailing 7-day av
 - Never alert on non-guaranteed filler volume on its own; it rises and falls with auction depth, so its only useful signal is price.
 
 **Explain and quantify**
-- Changes: `gam_change_history` for the break date, per entity type (`AD_UNIT`, then `PLACEMENT` or `ORDER` if the reading points there; `NETWORK` only shows that something changed). The unfiltered log fills with automation edits and truncates within days.
+- Changes: `gam_change_history` for the break date, per entity type (`AD_UNIT`, then `PLACEMENT` or `ORDER` if the reading points there; `NETWORK` only shows that something changed). The unfiltered log fills with automation edits and truncates within days, and a busy type can too: raise `limit` (up to 500), page with `before_id`, or ask per `entity_id`.
 - **Nothing in GAM's log is not "nothing changed"**: it only holds changes made in GAM. A unit switched off in the tag, the wrapper or the CMS leaves the same footprint as a failure. Until that is ruled out, call it a drop, not an outage, and tell the user: "GAM shows no change for this unit. Can you check your own change log for <date>, in case it was switched off on purpose?" If you can reach such a log yourself, look first.
 - Loss: baseline revenue per day (median of the last 7 healthy days) minus current = loss per day, and since when.
 

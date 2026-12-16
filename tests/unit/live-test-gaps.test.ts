@@ -184,3 +184,11 @@ describe("gam_pricing_rules", () => {
     });
   });
 });
+
+describe("report dates", () => {
+  it("DATE, WEEK and MONTH_YEAR are readable; other whole numbers are left alone", async () => {
+    reportApi([{ totalRowCount: 1, rows: [{ dimensionValues: ["20261123", "20261123", "1522", "1524", "20261123"].map((intValue) => ({ intValue })), metricValueGroups: [{ primaryValues: [{ intValue: "5" }] }] }] }]);
+    const r = (await runReportTool.handler({ dimensions: ["DATE", "WEEK", "MONTH_YEAR", "MONTH_YEAR", "ORDER_ID"], metrics: ["IMPRESSIONS"], date_range_relative: "YESTERDAY" })) as { rows: unknown[][] };
+    expect(r.rows[0]).toEqual(["2026-11-23", "2026-11-23", "2026-11", "2027-01", 20261123, 5]);
+  });
+});

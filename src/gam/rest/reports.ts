@@ -195,6 +195,12 @@ function decodeValue(
     const n = Number(value.intValue);
     // an int64 id beyond 2^53 would round silently — keep it as the digit string GAM sent
     if (!isMetric && !Number.isSafeInteger(n)) return value.intValue;
+    if (!isMetric) {
+      // GAM sends DATE and WEEK (its first day) as 20261123, MONTH_YEAR as months since January 1900
+      const ymd = /^(\d{4})(\d{2})(\d{2})$/.exec(value.intValue);
+      if (ymd && (column === "DATE" || column === "WEEK")) return `${ymd[1]}-${ymd[2]}-${ymd[3]}`;
+      if (column === "MONTH_YEAR") return `${1900 + Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}`;
+    }
     if (isMetric && isMoneyMetric(column)) {
       moneyNoted.add(column);
       return Math.round((n / 1e6) * 1e6) / 1e6; // micros → currency units, 6dp float-noise kill

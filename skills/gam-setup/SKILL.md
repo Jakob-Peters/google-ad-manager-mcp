@@ -31,7 +31,7 @@ Use cheap reads first, then the few reports below. Most detection questions are 
 
 If a report name is rejected, use the suggestion it returns (`gam_report_metadata report_type: HISTORICAL` lists them).
 
-**Exclusions come before levels.** Look for exclusion candidates (below) before running the two reports. If there are any, or possible non-paid lines, ask about them first (round 0) and run the level reports without the confirmed ones:
+**Exclusions come before levels.** Look for exclusion candidates (below) before running the two level reports: its own report comes first. No answer possible: run them unfiltered and say so in the Notes. If there are any, or possible non-paid lines, ask about them first (round 0) and run the level reports without the confirmed ones:
 - Ad units: `AD_UNIT_ID_ALL_LEVEL NOT_IN` on every report.
 - Non-paid: `NOT_CONTAINS` the marker on every name field that carries it (`ADVERTISER_NAME`, `ORDER_NAME`, `LINE_ITEM_NAME`; one is often not enough). GAM refuses `AD_REQUESTS` and `FILL_RATE` together with these filters, so split Report 2: impressions, revenue and viewability with both filters; requests and fill with the ad unit filter only.
 

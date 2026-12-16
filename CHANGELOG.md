@@ -10,7 +10,7 @@ Changes to the tools, their inputs and outputs, and their behaviour.
 - `gam_forecast_availability` forecasts a share of voice (`share_pct`) and says how many impressions it comes to.
 - `gam_check_pacing` shows `neededPerDay` next to `recentPerDay`.
 - `gam_pricing_rules` names the key-values, devices and platforms a rule targets.
-- `gam_find_line_items` shows each line item's `sizes`.
+- `gam_find_line_items` shows each line item's `sizes`, and the `limits` set next to a share.
 - Plans refuse a targeted place that lies inside another targeted one (GAM drops it silently) or that GAM cannot target, and name it.
 - gam-booking: house sizes per format from the GAM profile or recent line items, a working video line item, postal codes, late and follow-up IOs.
 - Plans refuse a share-of-voice goal above 100, an automatic extension over 7 days and a limit on a CPD line item, and say why.
@@ -18,6 +18,7 @@ Changes to the tools, their inputs and outputs, and their behaviour.
 
 ### Changed
 - `gam_geo_lookup` always reads GAM's own list. The bundled file for Denmark, Sweden and Norway is gone: it was out of date, and its partial matches could hide the right place elsewhere. The `live` input, `source` and `canonical` are removed; every row has `targetable` and `parentGeoIds`.
+- Reports return `DATE` and `WEEK` as `2026-11-23` (was `20261123`) and `MONTH_YEAR` as `2026-11` (was `1522`, months since 1900).
 - The goal of a SPONSORSHIP, NETWORK or HOUSE line item is returned as `sharePct` and `shareOf` instead of `units`, which read as "100 impressions".
 - `gam_get_line_item`: `deliveryRateType` and `frequencyCaps` moved into `deliverySettings`; `gam_pricing_rules`: `otherTargeting.customTargeting` is now `otherTargeting.keyValues`.
 

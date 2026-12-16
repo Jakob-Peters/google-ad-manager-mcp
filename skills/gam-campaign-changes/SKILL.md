@@ -35,7 +35,7 @@ When a request's type and its text disagree (a "creative switch" whose notes ask
 | Want | Operation | GAM's rules |
 |---|---|---|
 | Stop now, keep it | line item or order `pause`; back with `resume` | Pause and activate need active creatives on the line item. Pausing an approved order pauses its line items; the order stays APPROVED. |
-| Start a draft line item | `activate` | Only from `INACTIVE`. |
+| Start an inactive line item | `activate` | Only from `INACTIVE`. A `DRAFT` one starts when its order is approved. |
 | Free the inventory | `release`; `reserve` (option `allowOverbook`) | Release, then reserve, leaves the line item `PAUSED`: `resume` brings it back. |
 | Approve | order `submit` / `approve` | `withoutReservation: true` skips reservation changes; approving without it fails while line items are unreserved. May stay `PENDING_APPROVAL` under a workflow. |
 | Edit an approved order freely | `retract` (back to draft), edit, `approve` again | Undoing a retract goes back to approved or pending, whichever it was. |

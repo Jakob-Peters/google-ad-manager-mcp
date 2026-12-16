@@ -58,7 +58,7 @@ order_name_patterns:   # e.g. "(test)", "house -"
 advertiser_ids:
 non_paid:              # how unpaid campaigns are recognised, e.g. "(bonus)" in the line item name; their revenue is on paper only
 booking_rules:         # house rules for bookings; each line wins over the skill's defaults. Find them in recent line items, then confirm.
-  # format_sizes: topscroll desktop 1x2; midscroll mobile 300x240; preroll 640x360   <- the size each format is booked under
+  # format_sizes: takeover desktop 1x1; sticky mobile 320x50; preroll 640x360   <- the size each format is booked under
   # targeting: whole site, the size picks the slot | named ad units
   # defaults: rotation, pacing, frequency cap, order name pattern
   # splits: two prices, no split given = split the budget evenly

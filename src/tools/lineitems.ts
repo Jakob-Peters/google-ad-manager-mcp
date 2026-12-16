@@ -4,7 +4,7 @@ import { restGet, restListAll, idFromResourceName } from "../gam/rest/client.js"
 import { and, cond, contains } from "../gam/rest/filter.js";
 import { deliveredBlock, deliverySeriesDates, VIEWABLE_UNAVAILABLE_NOTE, moneyFromRest, page, toNum, type Money } from "../gam/shape.js";
 import { networkMeta, dayBounds } from "../gam/network-meta.js";
-import { deliverySettings, goalBlock, type GoalBlock, type RestDeliverySettings } from "../gam/line-item-settings.js";
+import { deliverySettings, goalBlock, limitsOf, type GoalBlock, type RestDeliverySettings } from "../gam/line-item-settings.js";
 import { creativeFlagMeaning } from "../gam/flags.js";
 import { defineTool } from "./registry.js";
 
@@ -74,6 +74,7 @@ interface LineItemRow {
   endTime?: string;
   endTimeUnlimited?: boolean;
   goal?: GoalBlock;
+  limits?: ReturnType<typeof limitsOf>;
   delivered?: { impressions?: number; clicks?: number; viewableImpressions?: number };
   missingCreatives?: boolean;
 }
@@ -101,6 +102,7 @@ function shapeRow(li: RestLineItem): LineItemRow {
     endTime: unlimited ? undefined : li.endTime,
     ...(unlimited ? { endTimeUnlimited: true } : {}),
     goal: goalBlock(li.goal, li.lineItemType),
+    ...(limitsOf(li).length ? { limits: limitsOf(li) } : {}),
     delivered: li.stats ? deliveredBlock(li.stats, li.goal?.unitType).block : undefined,
     missingCreatives: li.missingCreatives,
     ...(li.missingCreatives
@@ -129,7 +131,7 @@ export const findLineItemsTool = defineTool({
     "MODE: read-only. UI: **Delivery → Line Items**. Search line items by name, order, status, type (STANDARD/SPONSORSHIP/PRICE_PRIORITY/" +
     "AD_EXCHANGE/NETWORK/HOUSE/…), cost type (CPM/CPC/CPD/…), missing-creatives flag, external id, or live-on " +
     "date. OUTPUT: compact rows — id, name, order id+name, type, status, costType + rate, priority, sizes, dates, goal " +
-    "(units, or sharePct = share of voice for SPONSORSHIP/NETWORK/HOUSE), " +
+    "(units, or sharePct = share of voice for SPONSORSHIP/NETWORK/HOUSE), limits (a volume limit next to a share, where set), " +
     "delivered counts (live stats, no report needed), missingCreatives. " +
     "WHEN TO USE: finding line items for pacing/troubleshooting/forecast-by-id; 'all CPD sponsorships live this " +
     "week'; 'line items missing creatives'. To search by advertiser: find their orders first (gam_find_orders), " +

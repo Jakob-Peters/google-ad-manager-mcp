@@ -20,7 +20,7 @@ Forecasts are metered async jobs: resolve everything first, then run one well-sc
 | Will this booked guaranteed line item finish? | `gam_forecast_existing_line_item` (SPONSORSHIP / STANDARD only) |
 | Will these line items starve each other / what if we pause one? | `gam_forecast_delivery` (up to 20 ids, `ignored_line_item_ids`) |
 | Why does a forecast look wrong or suspiciously round? | `gam_forecast_adjustments` |
-| Unreserved inventory by line item, months ahead | `gam_run_report report_type: FUTURE_SELL_THROUGH` with explicit dates (there are no `NEXT_*` ranges) |
+| Unreserved inventory by line item, months ahead | `gam_run_report report_type: FUTURE_SELL_THROUGH` with explicit dates, or a range such as `NEXT_MONTH` or `NEXT_3_MONTHS` |
 
 ## Steps
 1. **Resolve every targeting term to ids**: sites and sections via `gam_ad_unit_tree` or `gam_find_placements`; geo via `gam_geo_lookup` (English names); key-values via `gam_targeting_keys` + `gam_targeting_values`; devices via `gam_technology_targets`; audiences via `gam_audience_segments`. If a term cannot be resolved, say so; do not drop it silently. "Largest" or "biggest" site means by revenue unless the user says traffic: rank the last 28 complete days with one report, without the profile's non-paid campaigns, and say which ranking you used in one line. "Mobile web" or "web" is not a device: GAM's device category counts in-app traffic too, so exclude the app ad units (or target the web units) and, if that is not possible, state the caveat at the top.
@@ -29,4 +29,4 @@ Forecasts are metered async jobs: resolve everything first, then run one well-sc
 4. **Contention**: `include_contending_line_items: true` shows who else wants the same inventory; for a booked set, `gam_forecast_delivery`.
 
 ## Output
-Requested vs available vs matched, the share already committed, and a plain answer: yes, partly (how much), or no. List the resolved targeting with ids, every caveat the tool returned, and contending line items if relevant. Forecasts are estimates: give round numbers and never promise delivery.
+Requested vs available vs matched, the share already committed (matched minus available; `reservedUnits` is your own goal, not what others booked), and a plain answer: yes, partly (how much), or no. List the resolved targeting with ids, every caveat the tool returned, and contending line items if relevant. Forecasts are estimates: give round numbers and never promise delivery.

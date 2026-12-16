@@ -320,7 +320,7 @@ describe("runSavedReport — saved/shared reports run with their own definition"
     expect(table.reportType).toBe("HISTORICAL");
     // filtered-out dim removed from columns — headers stay truthful
     expect(table.columns).toEqual(["DATE", "AD_UNIT_NAME_ALL_LEVEL", "FILL_RATE", "AD_REQUESTS"]);
-    expect(table.rows[0]).toEqual([20260823, "PubA » puba.example » anchor", 0.5, 1000]);
+    expect(table.rows[0]).toEqual(["2026-08-23", "PubA » puba.example » anchor", 0.5, 1000]);
     // weighted fill over requests: (0.5*1000 + 0.25*3000) / 4000 = 0.3125
     expect(table.totals).toMatchObject({ AD_REQUESTS: 4000, FILL_RATE: 0.3125 });
     expect(table.valueNotes.some((n) => n.includes("omitted from rows"))).toBe(true);

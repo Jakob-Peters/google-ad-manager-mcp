@@ -7,7 +7,7 @@ description: Audit one site or domain in Google Ad Manager end to end - inventor
 
 ## Before you start
 
-1. **Profile.** Load `./gam-profile.md`, else `~/.claude/gam-profile.md`, else a "GAM profile" block in the conversation or project instructions. If its `network_code` differs from `gam_network_info`, ignore it and say so. Apply its scope (skip planes and demand marked out of scope), targets (as cut-offs), exclusions (as `where ... NOT_IN`), `non_paid` and the rules in its Notes (non-paid revenue is on paper only: leave it out of rankings, eCPM and revenue), revenue lens, week start, comparison, audience and language. No profile: judge against the network's own history and peers, say so in one line, and suggest the `gam-setup` skill.
+1. **Profile.** Load `./gam-profile.md`, else `~/.claude/gam-profile.md`, else a "GAM profile" block in the conversation or project instructions. If its `network_code` differs from `gam_network_info`, ignore it and say so. Apply its scope (skip planes and demand marked out of scope), targets (as cut-offs), exclusions (as `where ... NOT_IN`), `non_paid` and the rules in its Notes (non-paid revenue is on paper only: leave it out of rankings, eCPM and revenue. `AD_REQUESTS` does not combine with name filters: fetch the non-paid revenue in its own report with `CONTAINS` and subtract it), revenue lens, week start, comparison, audience and language. No profile: judge against the network's own history and peers, say so in one line, and suggest the `gam-setup` skill.
 **Profile to report settings** (reuse in every report call so windows and peers stay comparable):
 - Inventory in scope: `where INVENTORY_TYPE_NAME IN [...]` (web display = `Desktop web`, `Mobile web`; app = `Mobile app`; video = `In-stream video`).
 - Exclusions: `where AD_UNIT_ID_ALL_LEVEL NOT_IN [ad_unit_ids]`.
@@ -19,7 +19,7 @@ description: Audit one site or domain in Google Ad Manager end to end - inventor
 | Depth | When | Covers | Output |
 |---|---|---|---|
 | Probe | one symptom ("is X's fill down?") | the one module that answers it | answer + up to 3 findings, in chat |
-| Triage | "is X broken?" | steps 1, 2, 6 | verdict + top 3, no backlog |
+| Triage | "is X broken?" | steps 1, 2, 6, and the KPI report of step 3 | verdict + top 3, no backlog |
 | Standard (default) | "audit X" | steps 1-7 | up to 8 findings + backlog |
 | Full | "deep dive", "everything" | steps 1-7 at unit level, all planes | all findings + backlog + measurement plan |
 
@@ -33,18 +33,18 @@ Reports are metered async jobs: plan them, combine dimensions where compatible, 
 "Largest" or "biggest" means by revenue unless the user says traffic; if the request names a rank rather than a domain, say which ranking you used and the alternative in one line.
 - `gam_network_info` (currency, time zone). Resolve the domain to inventory using the profile's `site_mapping`, else: `gam_ad_unit_tree search: <domain>` and `gam_sites search: <domain>`. Note the id of the domain's parent ad unit: `where AD_UNIT_ID_ALL_LEVEL IN [parent id]` then scopes every report to its whole subtree. Split the units into web, app and video by their path and name in the tree (video sizes carry a `v`). Never select inventory with CONTAINS on a name.
 - Peers: sites the user names, else the top sites on the network by revenue (one report by the site grouping above). Use at least 3 peers when comparing; with fewer, compare to the network total only and say so.
-- `gam_change_history` for the audit window plus 2 weeks before, and around the date of any break found later, one call per entity type: `AD_UNIT` and `PLACEMENT` for the window, `ORDER` / `LINE_ITEM` only for the orders that deliver on this domain. The unfiltered log fills with network-wide automation edits and truncates within days; `PLACEMENT` can too, then ask per `entity_id`. Changes explain movements before anything is called a fault.
+- `gam_change_history` for the audit window plus 2 weeks before, and around the date of any break found later, one call per entity type: `AD_UNIT` and `PLACEMENT` for the window, `ORDER` / `LINE_ITEM` only for the orders that deliver on this domain. The unfiltered log fills with network-wide automation edits and truncates within days; one type can too: raise `limit` (default 50, up to 500), then ask per `entity_id`. Changes explain movements before anything is called a fault.
 
 ### 2. Measurement hygiene (gates everything else)
 - Supply chain: `gam_ads_txt_diagnostics search: <domain>`; read `summary` first. Route each non-authorized row by side: missing from your own sellers.json is yours to fix, missing authorization in the site's ads.txt is the publisher's. `gam_child_publishers` / `gam_sites` if the site is an MCM child: READY with no pending tasks = live; site approval is a separate check from ads.txt. Both cover child publishers only: no rows for the network's own site means "not measurable here", not a problem.
-- `gam_suggested_ad_units`: requests arriving for undefined codes under this domain are an attribution defect (impressions roll up to the parent), not lost revenue.
+- `gam_suggested_ad_units`: requests arriving for undefined codes under this domain (no filter: match its ad unit ids in `existingPathAdUnitIds`) are an attribution defect (impressions roll up to the parent), not lost revenue.
 - Ad requests as the independent traffic signal: if impressions fell but requests did not, the problem is fill or demand; if requests fell too, it is traffic or tagging.
 
 ### 3. Baseline and trend
 One report, domain units + peers (or network): `AD_REQUESTS`, `IMPRESSIONS`, `REVENUE`, `FILL_RATE`, `ACTIVE_VIEW_VIEWABLE_IMPRESSIONS`, `ACTIVE_VIEW_MEASURABLE_IMPRESSIONS`, last 7 complete days. One trend report by `DATE` (or `WEEK`, weeks per profile) over 8 weeks. Decompose any gap as **requests x fill x eCPM**: which of the three moved? Synchronised moves across peers are market or seasonal; a move only this domain makes is domain-specific. Annotate the trend with change dates from step 1.
 
 ### 4. Demand
-- Mix: `DEMAND_CHANNEL_NAME` x `LINE_ITEM_TYPE_NAME`, revenue and impressions, domain vs peers. Read filler (NETWORK, BULK, PRICE_PRIORITY, HOUSE) share as an inverse indicator of auction depth, never as lost revenue.
+- Mix: `DEMAND_CHANNEL_NAME` x `LINE_ITEM_TYPE_NAME`, revenue and impressions, domain vs peers. Read filler (NETWORK, BULK, HOUSE, and PRICE_PRIORITY unless the profile says it is header bidding) share as an inverse indicator of auction depth, never as lost revenue.
 - Guaranteed displacement: STANDARD / SPONSORSHIP line items on these units booked below the units' auction eCPM are the real cost. Find them with a report (`ORDER_ID`, `LINE_ITEM_ID`, `LINE_ITEM_NAME` with `IMPRESSIONS`, `REVENUE`, `where AD_UNIT_ID_ALL_LEVEL IN [parent id]` and `LINE_ITEM_TYPE_NAME IN [Standard, Sponsorship]`), not a line item listing: on a busy network listings run to thousands of rows that are not scoped to the domain. Pace the largest orders with `gam_check_pacing order_id: <id> only_problems: true`.
 - Floors: `gam_pricing_rules` (do the domain's units fall under an active rule?) and `gam_private_auctions include_deals: true` (deal floors, `publisherFloorExempt`). A header-bidding layer without floors is not "no floors": check the ad server rules first.
 - Filler price: non-guaranteed fixed-price line items below the profile's `filler_min_cpm` (or below the matching pricing-rule floor) are flagged neutrally, see `references/output.md`. Leave out line items that are header bidding per the profile: their rate is a bid bucket. Also compare BULK / NETWORK with the guaranteed rate on the same high-impact unit: a large gap is worth a question even above the minimum.
