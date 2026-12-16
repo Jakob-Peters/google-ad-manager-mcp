@@ -16,7 +16,7 @@ import {
 import { append, changeForPlan, find, newId, readAll, type LogRecord } from "./store.js";
 import { applyBooking, planBookingRemoval } from "./booking.js";
 import { comparable, materialize, resolveFiles } from "./assets.js";
-import { creativeFindings, lineItemFindings, type Findings } from "./checks.js";
+import { creativeFindings, geoFindings, lineItemFindings, type Findings } from "./checks.js";
 import { outcomeUnknown } from "../gam/queue.js";
 import { assertInScope } from "./scope.js";
 import { withPlan } from "./audit.js";
@@ -312,6 +312,7 @@ export async function plan(input: PlanInput): Promise<Plan> {
       : entity.key === "line_item" ? lineItemFindings(input.operation === "update" ? { lineItemType: draft.lineItemType, costType: draft.costType, ...subject, ...(subject.goal ? { goal: draft.goal } : {}) } : subject)
       : undefined;
     if (f) { findings.problems.push(...f.problems); findings.warnings.push(...f.warnings); }
+    if (entity.key === "line_item") findings.problems.push(...(await geoFindings(subject, input.networkCode)).problems);
   }
   // the same creative uploaded twice cannot be undone (creatives are never deleted): point at a likely copy
   if (input.operation === "create" && entity.key === "creative" && typeof fields.advertiser === "string") {

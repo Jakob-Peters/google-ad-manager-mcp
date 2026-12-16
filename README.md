@@ -329,7 +329,7 @@ The server also ships MCP prompts (set up a profile, diagnose delivery, yesterda
 <details>
 <summary>More details: geo data, access groups, what's not covered</summary>
 
-- `gam_geo_lookup` answers Danish, Swedish and Norwegian locations from an offline pack (`data/geo-nordic.json`) and everything else from the live API.
+- `gam_geo_lookup` looks places up live, worldwide. Names are English and without accents; accents in a search are handled, translation is not.
 - Every tool carries MCP `annotations` (`readOnlyHint` and friends) and `_meta["gam/group"]`: `read`, `reporting` (`gam_run_report`, `gam_saved_reports`, `gam_report_metadata`) or `write` (the five `gam_write_*` tools, registered only when writes are switched on). A proxy in front of the server can use them to gate tools per user. The map lives in `src/tools/groups.ts`.
 - Large parts of the GAM UI have no API (billing, payments, optimization, protections, inventory rules), so they are not here.
 

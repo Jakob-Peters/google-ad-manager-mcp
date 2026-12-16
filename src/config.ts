@@ -138,4 +138,3 @@ export function getDiscoveryPin(): DiscoveryPin | undefined {
 }
 
 export const CATALOG_DIR = join(REPO_ROOT, "catalog");
-export const DATA_DIR = join(REPO_ROOT, "data");

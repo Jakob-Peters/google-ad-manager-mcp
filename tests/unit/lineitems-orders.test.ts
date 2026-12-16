@@ -47,6 +47,7 @@ describe("gam_find_line_items", () => {
       orderName: "Acme Order",
       costType: "CPD",
       rate: { amount: 1500, currency: "EUR" },
+      sizes: ["970x250"],
       goal: { type: "DAILY", unitType: "IMPRESSIONS", units: 100000 },
       delivered: { impressions: 50000, clicks: 120, viewableImpressions: 30000 },
     });

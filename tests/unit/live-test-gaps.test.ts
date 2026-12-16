@@ -184,11 +184,3 @@ describe("gam_pricing_rules", () => {
     });
   });
 });
-
-describe("gam_geo_lookup", () => {
-  it("finds Nordic names written with their own letters", async () => {
-    const { geoLookupTool } = await import("../../src/tools/geo.js");
-    const r = (await geoLookupTool.handler({ search: ["Næstved", "København", "Århus", "Sønderborg", "Malmö"] })) as { results: Array<{ items: Array<{ name: string }> }> };
-    expect(r.results.map((x) => x.items[0]?.name)).toEqual(["Naestved", "Copenhagen", "Aarhus", "Sonderborg", "Malmo"]);
-  });
-});

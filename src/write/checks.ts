@@ -1,3 +1,4 @@
+import { idFromResourceName, restGet } from "../gam/rest/client.js";
 import { filesIn } from "./assets.js";
 
 /**
@@ -85,6 +86,28 @@ export function lineItemFindings(li: Obj, label = "line item"): Findings {
     if (value === 0 && ["STANDARD", "SPONSORSHIP"].includes(type)) {
       out.warnings.push(`${label}: rate 0 on a ${type} line item: it takes guaranteed inventory for free. Confirm it is meant (non-paid), or use HOUSE`);
     }
+  }
+  return out;
+}
+
+/** GAM silently drops a targeted place that lies inside another targeted one: say so before the write, not as a mismatch after it. */
+export async function geoFindings(li: Obj, networkCode: string, label = "line item"): Promise<Findings> {
+  const out: Findings = { problems: [], warnings: [] };
+  const geo = (li.targeting as { geoTargeting?: { targetedGeos?: string[] } } | undefined)?.geoTargeting;
+  const ids = [...new Set((geo?.targetedGeos ?? []).map((g) => idFromResourceName(String(g))))].filter((id): id is string => !!id);
+  if (!ids.length) return out;
+  const places: Array<{ id: string; name: string; parents: string[]; targetable: boolean }> = [];
+  for (let i = 0; i < ids.length; i += 10) {
+    places.push(...(await Promise.all(ids.slice(i, i + 10).map(async (id) => {
+      const g = (await restGet(`networks/${networkCode}/geoTargets/${id}`, networkCode).catch(() => undefined)) as { displayName?: string; parentNames?: string[]; targetable?: boolean } | undefined;
+      // unreadable: GAM judges it
+      return { id, name: g?.displayName ?? id, parents: (g?.parentNames ?? []).map((p) => idFromResourceName(p) ?? ""), targetable: g ? (g.targetable ?? false) : true };
+    }))));
+  }
+  for (const p of places) {
+    const within = places.find((o) => o.id !== p.id && p.parents.includes(o.id));
+    if (within) out.problems.push(`${label}: ${p.name} (${p.id}) lies inside ${within.name} (${within.id}), which is targeted too; GAM drops it. Leave out the one you do not mean`);
+    else if (!p.targetable) out.problems.push(`${label}: ${p.name} (${p.id}) cannot be targeted in GAM; use a place that contains it`);
   }
   return out;
 }

@@ -1,7 +1,7 @@
 import { restGet, restPost } from "../gam/rest/client.js";
 import { assertWritableNetwork, enabledSuites } from "./config.js";
 import { changeReport, createdFields, holds } from "./diff.js";
-import { lineItemFindings } from "./checks.js";
+import { geoFindings, lineItemFindings } from "./checks.js";
 import { outcomeUnknown } from "../gam/queue.js";
 import { assertInScope } from "./scope.js";
 import { assertWritableFields, entityFor } from "./resources.js";
@@ -122,6 +122,7 @@ export async function planBooking(input: BookingInput, dryRun = false) {
     }
     const label = `line item ${i} (${String(li.displayName ?? "unnamed")})`;
     const f = lineItemFindings(li, label);
+    f.problems.push(...(await geoFindings(li, input.networkCode, label)).problems);
     warnings.push(...f.warnings);
     const startsAt = Date.parse(String(li.startTime ?? ""));
     if (startsAt && startsAt - Date.now() < 24 * 3600e3) warnings.push(`${label}: starts within 24 hours; the new order is a draft and delivers only once approved`);

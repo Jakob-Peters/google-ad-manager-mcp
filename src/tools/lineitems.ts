@@ -69,6 +69,7 @@ interface LineItemRow {
   costType?: string;
   rate?: Money;
   priority?: number;
+  sizes?: string[];
   startTime?: string;
   endTime?: string;
   endTimeUnlimited?: boolean;
@@ -95,6 +96,7 @@ function shapeRow(li: RestLineItem): LineItemRow {
     costType: li.costType,
     rate: moneyFromRest(li.rate),
     priority: li.priority,
+    sizes: li.creativePlaceholders?.map((p) => (p.size?.width ? `${p.size.width}x${p.size.height}` : (p.size?.sizeType ?? "?"))),
     startTime: li.startTime,
     endTime: unlimited ? undefined : li.endTime,
     ...(unlimited ? { endTimeUnlimited: true } : {}),
@@ -126,7 +128,7 @@ export const findLineItemsTool = defineTool({
   description:
     "MODE: read-only. UI: **Delivery → Line Items**. Search line items by name, order, status, type (STANDARD/SPONSORSHIP/PRICE_PRIORITY/" +
     "AD_EXCHANGE/NETWORK/HOUSE/…), cost type (CPM/CPC/CPD/…), missing-creatives flag, external id, or live-on " +
-    "date. OUTPUT: compact rows — id, name, order id+name, type, status, costType + rate, priority, dates, goal " +
+    "date. OUTPUT: compact rows — id, name, order id+name, type, status, costType + rate, priority, sizes, dates, goal " +
     "(units, or sharePct = share of voice for SPONSORSHIP/NETWORK/HOUSE), " +
     "delivered counts (live stats, no report needed), missingCreatives. " +
     "WHEN TO USE: finding line items for pacing/troubleshooting/forecast-by-id; 'all CPD sponsorships live this " +

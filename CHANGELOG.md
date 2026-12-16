@@ -10,16 +10,19 @@ Changes to the tools, their inputs and outputs, and their behaviour.
 - `gam_forecast_availability` forecasts a share of voice (`share_pct`) and says how many impressions it comes to.
 - `gam_check_pacing` shows `neededPerDay` next to `recentPerDay`.
 - `gam_pricing_rules` names the key-values, devices and platforms a rule targets.
-- `gam_geo_lookup` finds Nordic names written with æ, ø, å, ä and ö.
+- `gam_find_line_items` shows each line item's `sizes`.
+- Plans refuse a targeted place that lies inside another targeted one (GAM drops it silently) or that GAM cannot target, and name it.
 - gam-booking: house sizes per format from the GAM profile or recent line items, a working video line item, postal codes, late and follow-up IOs.
 - Plans refuse a share-of-voice goal above 100, an automatic extension over 7 days and a limit on a CPD line item, and say why.
 - Skills: setup settles exclusions and non-paid campaigns before it measures levels; the breakage check asks the user to look in their own change log before it calls a drop an outage; the pricing review asks about rates that look like typing errors; booking lists every delivery setting and says how to split a budget or volume over geos, sizes and prices.
 
 ### Changed
+- `gam_geo_lookup` always reads GAM's own list. The bundled file for Denmark, Sweden and Norway is gone: it was out of date, and its partial matches could hide the right place elsewhere. The `live` input, `source` and `canonical` are removed; every row has `targetable` and `parentGeoIds`.
 - The goal of a SPONSORSHIP, NETWORK or HOUSE line item is returned as `sharePct` and `shareOf` instead of `units`, which read as "100 impressions".
 - `gam_get_line_item`: `deliveryRateType` and `frequencyCaps` moved into `deliverySettings`; `gam_pricing_rules`: `otherTargeting.customTargeting` is now `otherTargeting.keyValues`.
 
 ### Fixed
+- `gam_geo_lookup` puts exact names first ("Essen" started with Hessen) and finds names written with accents (São Paulo, Zürich, Næstved).
 - The 7-day delivery series was missing on lifetime-goal line items: GAM leaves it out, so `gam_check_pacing` and `gam_diagnose_line_item` now take it from a report.
 - `gam_forecast_availability` with `line_item_type: SPONSORSHIP` always failed: it sent a lifetime volume where GAM takes a daily percentage.
 - The last page of a list read with `page_token` no longer says `truncated`.

@@ -2,12 +2,7 @@ import { describe, expect, it } from "vitest";
 
 process.env.GOOGLE_AD_MANAGER_NETWORK_CODE = "1111";
 
-const { geoLookupTool } = await import("../../src/tools/geo.js");
 const { reportMetadataTool } = await import("../../src/tools/report-metadata.js");
-
-interface GeoResult {
-  results: Array<{ search: string; items: Array<{ id: number; name: string; type: string; countryCode: string }> }>;
-}
 
 interface MetaResult {
   kind: string;
@@ -16,31 +11,6 @@ interface MetaResult {
   matched: number;
   items: Array<{ name: string; description: string }>;
 }
-
-describe("gam_geo_lookup (local pack)", () => {
-  it("finds Copenhagen with its known GAM criteria id", async () => {
-    const result = (await geoLookupTool.handler({ search: ["Copenhagen"] })) as GeoResult;
-    const first = result.results[0]!.items[0]!;
-    expect(first.id).toBe(1005010); // verified id from the offline geo pack
-    expect(first.countryCode).toBe("DK");
-  });
-
-  it("finds Denmark as a Country with id 2208", async () => {
-    const result = (await geoLookupTool.handler({ search: ["Denmark"], type: "Country" })) as GeoResult;
-    expect(result.results[0]!.items[0]).toMatchObject({ id: 2208, type: "Country" });
-  });
-
-  it("filters by country code", async () => {
-    const result = (await geoLookupTool.handler({ search: ["Oslo"], country_code: "NO" })) as GeoResult;
-    expect(result.results[0]!.items.length).toBeGreaterThan(0);
-    for (const item of result.results[0]!.items) expect(item.countryCode).toBe("NO");
-  });
-
-  it("ranks exact matches first", async () => {
-    const result = (await geoLookupTool.handler({ search: ["Aarhus"], country_code: "DK" })) as GeoResult;
-    expect(result.results[0]!.items[0]!.name.toLowerCase()).toBe("aarhus");
-  });
-});
 
 describe("gam_report_metadata (pinned catalog)", () => {
   it("finds the pricing-rule dimensions (UPR reporting impact)", async () => {
