@@ -45,6 +45,19 @@ describe("gam_forecast_availability handler (A9 contract + guards)", () => {
     });
   });
 
+  it("share_pct forecasts a sponsorship as a daily percentage, never as a volume", async () => {
+    vi.mocked(fetch).mockImplementation((url) =>
+      Promise.resolve(new Response(isForecast(url) ? JSON.stringify({ availabilityForecastResult: { availableUnits: "900", matchedUnits: "1000", reservedUnits: "25" } }) : NETWORK_JSON, { status: 200 })),
+    );
+    const args = { start_date: "now", end_date: "2999-12-31", sizes: [[300, 250]], targeted_ad_unit_ids: ["5"] };
+    const r = (await forecastAvailabilityTool.handler({ ...args, share_pct: 25 })) as { forecast: Record<string, unknown> };
+    expect(forecastBody().forecastingLineItem.lineItem).toMatchObject({ lineItemType: "SPONSORSHIP", goal: { goalType: "DAILY", unitType: "IMPRESSIONS", units: "25" } });
+    expect(r.forecast.share).toMatchObject({ sharePct: 25, impressions: 250, achievable: true });
+    expect(r.forecast).not.toHaveProperty("reservedUnits");
+    await expect(forecastAvailabilityTool.handler({ ...args, line_item_type: "SPONSORSHIP", goal_impressions: 5000 })).rejects.toThrow(/share_pct/);
+    await expect(forecastAvailabilityTool.handler({ ...args, line_item_type: "STANDARD", share_pct: 25 })).rejects.toThrow(/goal_impressions/);
+  });
+
   it("geo-only targeting still gets root inventory (REST requires it), flagged as narrowed — not run-of-network", async () => {
     route();
     const result = (await forecastAvailabilityTool.handler({

@@ -4,6 +4,7 @@ import { restGet, restListAll, idFromResourceName } from "../gam/rest/client.js"
 import { and, cond, contains } from "../gam/rest/filter.js";
 import { deliveredBlock, page, toNum, VIEWABLE_UNAVAILABLE_NOTE } from "../gam/shape.js";
 import { creativeFlagMeaning } from "../gam/flags.js";
+import { goalBlock } from "../gam/line-item-settings.js";
 import { defineTool } from "./registry.js";
 
 /**
@@ -194,14 +195,7 @@ export const getOrderTool = defineTool({
         // item read as 160x over-delivery (20,000 CLICK goal vs 3.2M
         // impressions). The unit type is not optional context — it is what
         // makes the two numbers comparable. Shape mirrors gam_find_line_items.
-        goal:
-          li.goal && li.goal.goalType !== "NONE"
-            ? {
-                type: li.goal.goalType,
-                unitType: li.goal.unitType,
-                units: toNum(li.goal.units)! >= 0 ? toNum(li.goal.units) : undefined,
-              }
-            : undefined,
+        goal: goalBlock(li.goal, li.lineItemType),
         delivered: li.stats ? deliveredBlock(li.stats, li.goal?.unitType).block : undefined,
         missingCreatives: li.missingCreatives,
       }));

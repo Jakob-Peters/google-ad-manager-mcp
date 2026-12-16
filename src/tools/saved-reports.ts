@@ -42,7 +42,7 @@ export const savedReportsTool = defineTool({
     report_id: z.string().regex(/^\d+$/).optional().describe("RUN this saved report: the numeric report id (from the list, or the number in the report's UI URL)."),
     search: z.string().optional().describe("List mode: substring match on report name."),
     visibility: z.enum(["VISIBLE", "HIDDEN", "ALL"]).optional().describe("List mode: default VISIBLE (UI-shared reports)."),
-    max_rows: z.number().int().min(1).max(10_000).optional().describe("Run mode: row cap (default 200)."),
+    max_rows: z.number().int().min(1).max(10_000).optional().describe("Run mode: rows to RETURN (default 200). The whole report is read and totalled regardless."),
     timeout_seconds: z.number().int().min(10).max(600).optional().describe("Run mode: poll timeout (default 180s)."),
     flagged_only: z
       .boolean()
@@ -57,9 +57,19 @@ export const savedReportsTool = defineTool({
     assertAllowedNetwork(networkCode);
 
     if (args.report_id) {
+      let scanned = 0;
       const table = await runSavedReport({
         reportId: args.report_id as string,
         networkCode,
+        ...(args.flagged_only
+          ? {
+              select: (rows, columns) => {
+                scanned = rows.length;
+                const i = columns.indexOf("FLAGS_TRIGGERED");
+                return i === -1 ? rows : rows.filter((row) => Boolean(row[i]));
+              },
+            }
+          : {}),
         maxRows: args.max_rows as number | undefined,
         timeoutMs: args.timeout_seconds ? (args.timeout_seconds as number) * 1000 : undefined,
       });
@@ -73,13 +83,10 @@ export const savedReportsTool = defineTool({
             note: "flagged_only was requested but this saved report defines no flags — every row is returned unchanged",
           };
         }
-        const scanned = table.rows.length;
-        const flagged = table.rows.filter((row) => Boolean(row[flagIndex]));
         return {
           networkCode,
           reportId: args.report_id,
           ...table,
-          rows: flagged,
           flaggedOnly: true,
           rowsScanned: scanned,
           // the same scope caveat `having` carries: filtering the FETCHED rows
@@ -88,8 +95,8 @@ export const savedReportsTool = defineTool({
             ? {
                 flaggedScanIncomplete: true,
                 note:
-                  `PARTIAL: only ${scanned} of ${table.totalRowCount} rows were fetched, so a flagged row beyond ` +
-                  `that was never examined. Raise max_rows for a complete alert sweep.`,
+                  `PARTIAL: only ${scanned} of ${table.totalRowCount} rows were read, so a flagged row beyond ` +
+                  `that was never examined. Narrow the saved report for a complete alert sweep.`,
               }
             : {}),
         };

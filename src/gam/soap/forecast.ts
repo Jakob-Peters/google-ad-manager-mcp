@@ -66,6 +66,8 @@ export interface AvailabilityForecastParams {
   frequencyCap?: { maxImpressions: number; timeUnit: "HOUR" | "DAY" | "WEEK" | "MONTH" | "LIFETIME"; numTimeUnits?: number };
   targeting: ForecastTargetingInput;
   lineItemType?: "STANDARD" | "SPONSORSHIP";
+  /** SPONSORSHIP only: its goal is a daily percentage of the matching impressions. */
+  sharePct?: number;
   includeContendingLineItems?: boolean;
   includeTargetingCriteriaBreakdown?: boolean;
   /** Adds a per-size breakdown (one ForecastBreakdownTarget per creative size). */
@@ -218,8 +220,8 @@ export function buildAvailabilityForecastXml(params: AvailabilityForecastParams)
     .join("");
 
   const goalXml =
-    `<primaryGoal><goalType>LIFETIME</goalType><unitType>IMPRESSIONS</unitType>` +
-    (params.goalImpressions ? `<units>${params.goalImpressions}</units>` : "") +
+    `<primaryGoal><goalType>${params.sharePct !== undefined ? "DAILY" : "LIFETIME"}</goalType><unitType>IMPRESSIONS</unitType>` +
+    (params.sharePct ?? params.goalImpressions ? `<units>${params.sharePct ?? params.goalImpressions}</units>` : "") +
     `</primaryGoal>`;
 
   // LineItemSummary sequence order: start*, end, frequencyCaps, lineItemType, costType, creativePlaceholders, primaryGoal — then extension: targeting

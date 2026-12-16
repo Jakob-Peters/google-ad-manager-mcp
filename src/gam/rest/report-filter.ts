@@ -245,9 +245,9 @@ export function applyHaving(
     ...(incomplete
       ? {
           partial:
-            `PARTIAL: GAM ignores metric filters, so \`having\` was applied to the ${rows.length} rows fetched out of ` +
+            `PARTIAL: GAM ignores metric filters, so \`having\` was applied to the ${rows.length} rows read out of ` +
             `${opts.totalRowCount} total. Rows beyond that were never scanned and MAY ALSO MATCH — this is not the ` +
-            `complete set. Raise max_rows, or narrow with \`where\` (which GAM does apply server-side) before relying on it.`,
+            `complete set. Narrow with \`where\` (which GAM does apply server-side) or a shorter date range before relying on it.`,
         }
       : {}),
   };

@@ -84,10 +84,11 @@ export const runReportTool = defineTool({
     "gam_report_metadata names which array and slot each dimension reads; gam_targeting_keys gives the id. " +
     "FILTERS: `where` narrows by DIMENSION value and is applied BY GAM, server-side — use it to make a report small " +
     "(e.g. where=[{dimension:\"ORDER_ID\",values:[\"1234567890\"]}] took thousands of rows to 2). " +
-    "`having` narrows by METRIC value but is applied CLIENT-SIDE to the rows fetched, because GAM accepts metric " +
-    "filters and then ignores them — so a `having` result is only complete when every row was fetched; the response " +
-    "reports havingScannedRows/havingMatchedRows and flags havingIncomplete when it was not. Narrow with `where` " +
-    "first, then use `having`. Clauses AND together; match_any=true ORs the `where` clauses only, and `having` is still applied (AND) to the rows that result. " +
+    "`having` narrows by METRIC value and is applied here, because GAM accepts metric filters and then ignores them; " +
+    "the response reports havingScannedRows/havingMatchedRows and flags havingIncomplete for a report over 100,000 rows. Clauses AND together; match_any=true ORs the `where` clauses only, and `having` is still applied (AND) to the rows that result. " +
+    "SIZE: the whole report is read (up to 100,000 rows, in as many pages as it takes) and `totals` cover all of it; " +
+    "max_rows only limits the rows RETURNED. For a top list pass `sort` (applied by GAM) with a small max_rows: " +
+    "without it rows come in GAM's own order, which is not a ranking. " +
     "WHEN TO USE: any 'how did X perform' question against the ad server. Filter rather than pulling thousands of " +
     "rows and aggregating client-side.",
   inputSchema: {
@@ -123,6 +124,16 @@ export const runReportTool = defineTool({
       .max(10)
       .optional()
       .describe("Metric filters — which rows are interesting. Always ANDed with each other and with the `where` result, also when match_any is set."),
+    sort: z
+      .array(
+        z.object({
+          field: z.string().describe("A dimension or metric that is in this report."),
+          descending: z.boolean().optional().describe("Default true (largest first)."),
+        }),
+      )
+      .max(5)
+      .optional()
+      .describe("Sort order, applied by GAM before max_rows cuts. Use it for every top-N question, e.g. [{field:\"REVENUE\"}]."),
     match_any: z.boolean().optional().describe("OR the `where` clauses instead of ANDing them (default false). Does not affect `having`."),
     custom_dimension_key_ids: z
       .array(z.string().regex(/^\d+$/))
@@ -139,7 +150,7 @@ export const runReportTool = defineTool({
     cms_metadata_key_ids: z.array(z.string().regex(/^\d+$/)).max(10).optional().describe("Ids backing CMS_METADATA_DIMENSION_<N>_* dimensions, by index."),
     ekv_dimension_key_ids: z.array(z.string().regex(/^\d+$/)).max(10).optional().describe("Ids backing EKV_DIMENSION_<N>_* dimensions, by index."),
     currency_code: z.string().optional().describe("Override the report currency (default: network currency)."),
-    max_rows: z.number().int().min(1).max(10_000).optional().describe("Row cap (default 200). totalRowCount always reported."),
+    max_rows: z.number().int().min(1).max(10_000).optional().describe("Rows to RETURN (default 200). Totals, having and totalRowCount cover the whole report regardless."),
     timeout_seconds: z.number().int().min(10).max(600).optional().describe("Poll timeout (default 180s)."),
     network_code: z.string().optional().describe("Default: GOOGLE_AD_MANAGER_NETWORK_CODE. GAM_TEST_NETWORK_CODE is also allowed."),
   },
@@ -203,6 +214,17 @@ export const runReportTool = defineTool({
       reportType,
     });
 
+    const sortIn = (args.sort as Array<{ field: string; descending?: boolean }> | undefined) ?? [];
+    const sort = sortIn.map((s) => ({ ...s, field: dimensions.includes(s.field) ? s.field : resolveMetricAliases([s.field]).names[0]! }));
+    for (const s of sort) {
+      if (!dimensions.includes(s.field) && !metrics.includes(s.field)) {
+        throw new Error(`cannot sort on ${s.field}: it is not in this report (${[...dimensions, ...metrics].join(", ")}). Add it, or sort on one of those.`);
+      }
+    }
+    const having = havingResolved as never[];
+    // GAM ignores metric filters, so `having` runs here, over every row read
+    let havingResult: ReturnType<typeof applyHaving> | undefined;
+
     const table = await runReport({
       networkCode,
       dimensions,
@@ -216,11 +238,19 @@ export const runReportTool = defineTool({
       filters,
       keyIds,
       currencyCode: args.currency_code as string | undefined,
+      sort,
       maxRows: (args.max_rows as number | undefined) ?? 200,
+      ...(having.length > 0
+        ? {
+            select: (rows, columns, totalRowCount) => {
+              havingResult = applyHaving(rows, columns, having as never, { totalRowCount });
+              return havingResult.rows as typeof rows;
+            },
+          }
+        : {}),
       timeoutMs: ((args.timeout_seconds as number | undefined) ?? 180) * 1000,
     });
 
-    // GAM ignores metric filters, so `having` runs here, on the rows we got
     // D: AVERAGE_ECPM is computed over a BROADER revenue base than the
     // ad-server revenue metrics. Sitting adjacent in one row they invite
     // division, and they disagreed by ~17% on real rows — a caller checking by
@@ -233,11 +263,6 @@ export const runReportTool = defineTool({
           "They will NOT reconcile by dividing revenue by impressions — the two columns answer different questions."
         : undefined;
 
-    const having = havingResolved as never[];
-    const havingResult = applyHaving(table.rows, table.columns, having as never, {
-      totalRowCount: table.totalRowCount,
-    });
-
     return {
       networkCode,
       ...(preset ? { preset } : {}),
@@ -247,10 +272,10 @@ export const runReportTool = defineTool({
       ...(describedAs.length > 0
         ? { filtersApplied: describedAs, filterLogic: args.match_any ? "ANY of the where clauses (OR), then ALL having clauses (AND)" : "ALL (AND)" }
         : {}),
+      ...(sort.length > 0 ? { sortedBy: sort.map((s) => `${s.field} ${s.descending === false ? "ASC" : "DESC"}`) } : {}),
       ...table,
-      ...(having.length > 0
+      ...(havingResult
         ? {
-            rows: havingResult.rows,
             havingScannedRows: havingResult.scanned,
             havingMatchedRows: havingResult.matched,
             ...(havingResult.partial ? { havingIncomplete: true } : {}),
@@ -262,7 +287,7 @@ export const runReportTool = defineTool({
           ...aliasNotes,
           ...(table.valueNotes ?? []),
           ...(ecpmCaveat ? [ecpmCaveat] : []),
-          ...(having.length > 0 && havingResult.partial ? [havingResult.partial] : []),
+          ...(havingResult?.partial ? [havingResult.partial] : []),
         ];
         return notes.length ? { valueNotes: notes } : {};
       })(),

@@ -92,6 +92,19 @@ const VERIFIED_PQL_COLUMNS: Record<string, string[]> = {
   Line_Item: ["Id", "Name", "Targeting"],
   Change_History: ["Id", "ChangeDateTime", "EntityType", "EntityId", "Operation", "UserId"],
   Placement: ["Id", "Name"],
+  User: ["Id", "Name", "Email", "RoleId", "RoleName"],
+  Geo_Target: ["Id", "Name", "CanonicalParentId", "ParentIds", "CountryCode", "Type", "Targetable"],
+  Programmatic_Buyer: ["BuyerAccountId", "Name", "ParentId", "PartnerClientId"],
+  Audience_Segment: ["Id", "Name", "CategoryIds"],
+  Audience_Segment_Category: ["Id", "Name", "ParentId"],
+  Browser: ["Id", "BrowserName", "MajorVersion", "MinorVersion"],
+  Device_Category: ["Id", "DeviceCategoryName"],
+  Mobile_Device: ["Id", "MobileDeviceName", "MobileDeviceManufacturerId"],
+  Device_Manufacturer: ["Id", "MobileDeviceManufacturerName"],
+  Operating_System: ["Id", "OperatingSystemName"],
+  Time_Zone: ["Id", "StandardGmtOffset"],
+  Child_Publisher: ["Id", "Name", "ChildNetworkCode", "SellerId", "ApprovalStatus"],
+  Content_Label: ["Id", "Label"],
 };
 
 
@@ -138,7 +151,7 @@ export const pqlQueryTool = defineTool({
   description:
     "MODE: read-only. Run a PQL SELECT against GAM's Publisher Query Language tables (Line_Item incl. its full " +
     "Targeting column for reverse targeting lookups, Ad_Unit, User, Geo_Target, Programmatic_Buyer, Audience_Segment, " +
-    "Audience_Segment_Category, Browser, Device_Category, Mobile_Device, Time_Zone, Child_Publisher, MCM_Earnings, Content_Label, Taxonomy_Category, …; use describe=true to check a table). " +
+    "Audience_Segment_Category, Browser, Device_Category, Mobile_Device, Time_Zone, Child_Publisher, MCM_Earnings, Content_Label, Taxonomy_Category, …). describe=true lists a table's columns, but GAM only discloses them for a few (Ad_Unit); for the rest you get the columns known to work, which is not the full set. " +
     "Column/table names are identifier-validated; literal VALUES must go in the `values` map (bind variables — " +
     "quotes in `where` are rejected). OUTPUT: columns + row arrays; int64s beyond 2^53 stay strings. " +
     "WHEN TO USE: data the 'find' tools don't expose, e.g. 'which line items target key X' " +
@@ -158,7 +171,7 @@ export const pqlQueryTool = defineTool({
       .boolean()
       .optional()
       .describe(
-        "DISCOVERY MODE: return the valid COLUMN NAMES for `table` instead of running a query. Do this first — " +
+        "DISCOVERY MODE: return the known COLUMN NAMES for `table` instead of running a query (`source: partial` = not all of them). Do this first — " +
         "PQL column names are not the REST field names and cannot be guessed. Costs one cheap API call.",
       ),
     where: z
@@ -365,7 +378,8 @@ export const changeHistoryTool = defineTool({
     "Newest first; page with before_id (no offset support in this table). User names resolved when available; entity " +
     "names resolved for LINE_ITEM/AD_UNIT/PLACEMENT (other types return ids — look them up with their find/get " +
     "tools). OUTPUT: change rows. WHEN TO USE: 'who paused this line item', 'what changed on order X this week', " +
-    "audit questions. NOTE: the log records THAT an entity changed, not field-level diffs.",
+    "audit questions. NOTE: the log records THAT an entity changed, not field-level diffs, and only changes made IN GAM: " +
+    "a tag, wrapper, CMP or site change never shows here, so an empty result does not mean nothing was changed.",
   inputSchema: {
     start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Inclusive, network TZ (required)."),
     end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Inclusive, network TZ (required)."),
@@ -473,6 +487,9 @@ export const changeHistoryTool = defineTool({
       ...(hasMore && lastId ? { nextBeforeId: lastId } : {}),
       ...(hasMore && !lastId ? { note: "more changes exist but the last row carried no Id — narrow the date window to continue" } : {}),
       changes,
+      ...(changes.length === 0
+        ? { note: "nothing logged in GAM. Changes on the site, in the tag or in a header-bidding wrapper are not in this log: ask the user to check their own change log for these dates" }
+        : {}),
     };
   },
 });

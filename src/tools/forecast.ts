@@ -7,6 +7,7 @@ import {
   isPastDate,
   type ForecastTargetingInput,
 } from "../gam/rest/forecast.js";
+import type { AvailabilityForecastResult } from "../gam/rest/forecast.js";
 import { networkMeta } from "../gam/network-meta.js";
 import { restGet } from "../gam/rest/client.js";
 import { defineTool } from "./registry.js";
@@ -40,6 +41,20 @@ const customTargetingSchema = z
   )
   .describe("Key-value targeting criteria (ANDed with the other criteria).");
 
+/** For a share goal GAM puts the percentage in reservedUnits; say what it is, and what the share comes to. */
+function shareForecast({ reservedUnits: _pct, ...forecast }: AvailabilityForecastResult, sharePct: number) {
+  const impressions = forecast.matchedUnits === undefined ? undefined : Math.round((forecast.matchedUnits * sharePct) / 100);
+  return {
+    ...forecast,
+    share: {
+      sharePct,
+      impressions,
+      ...(impressions !== undefined && forecast.availableUnits !== undefined ? { achievable: impressions > 0 && forecast.availableUnits >= impressions } : {}),
+      note: "impressions = share of matchedUnits. Other sponsorships on the same inventory are not added up: check that their shares leave room",
+    },
+  };
+}
+
 export const forecastAvailabilityTool = defineTool({
   name: "gam_forecast_availability",
   description:
@@ -47,7 +62,7 @@ export const forecastAvailabilityTool = defineTool({
     "impressions are available/matched/possible for given dates, sizes and targeting — the pre-booking inventory " +
     "check. Targeting SHOULD be explicit (ad units and/or placements; optional geo, key-values, audience segments, " +
     "device categories). If no ad units/placements are given, inventory falls back to the network root ad unit " +
-    "(whole network, narrowed by any other targeting) and the response carries `defaults_applied`. Simulates a CPM line item with a LIFETIME impressions goal. Self-heals invalid targeting ids (stale " +
+    "(whole network, narrowed by any other targeting) and the response carries `defaults_applied`. Simulates a CPM line item with a LIFETIME impressions goal, or a share-of-voice sponsorship with share_pct. Self-heals invalid targeting ids (stale " +
     "key-values, untargetable geo) by removing them, retrying, and reporting what was removed under `selfHealed`. " +
     "OUTPUT: available/matched/possible/delivered/reserved units, goal achievability when goal_impressions is set, " +
     "the same forecast in VIEWABLE impressions (alternativeUnitTypes), optional contending line items, per-criteria and per-size breakdowns. " +
@@ -57,6 +72,7 @@ export const forecastAvailabilityTool = defineTool({
     end_date: z.string().describe('"YYYY-MM-DD", inclusive (ends 23:59:59 network time).'),
     sizes: sizeSchema,
     goal_impressions: z.number().int().positive().optional().describe("Booking goal. Omit for max-availability."),
+    share_pct: z.number().int().min(1).max(100).optional().describe("Share of voice in percent: forecasts a SPONSORSHIP (25 = a quarter of the matching impressions). Use instead of goal_impressions."),
     targeted_ad_unit_ids: z.array(z.string()).optional().describe("GAM ad unit ids to target (descendants included)."),
     excluded_ad_unit_ids: z.array(z.string()).optional().describe("GAM ad unit ids to exclude (descendants included)."),
     targeted_placement_ids: z.array(z.string()).optional().describe("GAM placement ids."),
@@ -73,7 +89,7 @@ export const forecastAvailabilityTool = defineTool({
       })
       .optional()
       .describe("Frequency cap: at most max_impressions per user per num_time_units (default 1) × time_unit."),
-    line_item_type: z.enum(["STANDARD", "SPONSORSHIP"]).optional().describe("Default STANDARD."),
+    line_item_type: z.enum(["STANDARD", "SPONSORSHIP"]).optional().describe("Default STANDARD, or SPONSORSHIP when share_pct is given. A SPONSORSHIP takes share_pct (default 100), never goal_impressions."),
     include_contending_line_items: z.boolean().optional().describe("List line items competing for this inventory."),
     include_targeting_breakdown: z.boolean().optional().describe("Per-criteria available/matched breakdown."),
     per_size_breakdown: z.boolean().optional().describe("Per-creative-size availability breakdown."),
@@ -85,6 +101,10 @@ export const forecastAvailabilityTool = defineTool({
     const meta = await networkMeta(networkCode);
 
     // Guards before any SOAP call
+    const sponsorship = args.line_item_type === "SPONSORSHIP" || (args.share_pct !== undefined && args.line_item_type === undefined);
+    if (args.share_pct !== undefined && !sponsorship) throw new Error("share_pct is for a SPONSORSHIP; a STANDARD line item takes goal_impressions.");
+    if (sponsorship && args.goal_impressions !== undefined) throw new Error("a SPONSORSHIP is sold as a share: pass share_pct (1-100) instead of goal_impressions.");
+    const sharePct = sponsorship ? ((args.share_pct as number | undefined) ?? 100) : undefined;
     const startDate = args.start_date as string;
     if (isPastDate(startDate, meta.timeZoneId)) {
       throw new Error(`start_date ${startDate} is in the past (network time zone ${meta.timeZoneId}). Use "now" or a future date.`);
@@ -136,7 +156,8 @@ export const forecastAvailabilityTool = defineTool({
       goalImpressions: args.goal_impressions as number | undefined,
       frequencyCap: cap ? { maxImpressions: cap.max_impressions, timeUnit: cap.time_unit, numTimeUnits: cap.num_time_units } : undefined,
       targeting,
-      lineItemType: args.line_item_type as "STANDARD" | "SPONSORSHIP" | undefined,
+      lineItemType: sponsorship ? "SPONSORSHIP" : "STANDARD",
+      sharePct,
       includeContendingLineItems: args.include_contending_line_items as boolean | undefined,
       includeTargetingCriteriaBreakdown: args.include_targeting_breakdown as boolean | undefined,
       perSizeBreakdown: args.per_size_breakdown as boolean | undefined,
@@ -149,7 +170,7 @@ export const forecastAvailabilityTool = defineTool({
       ...sandbox(networkCode),
       timeZoneId: meta.timeZoneId,
       ...(defaultsApplied.length > 0 ? { defaults_applied: defaultsApplied } : {}),
-      forecast,
+      forecast: sharePct === undefined ? forecast : shareForecast(forecast, sharePct),
     };
   },
 });
@@ -205,6 +226,9 @@ export const forecastExistingLineItemTool = defineTool({
           `competes for impressions. Treat the figures as indicative, not as a delivery prediction; ` +
           `gam_check_pacing and gam_forecast_delivery describe actual delivery.`,
       );
+    }
+    if (lineItemType === "SPONSORSHIP" && forecast.reservedUnits !== undefined && forecast.reservedUnits <= 100) {
+      valueNotes.push(`reservedUnits is this sponsorship's share of voice in percent (${forecast.reservedUnits}%), not impressions`);
     }
     return {
       networkCode,

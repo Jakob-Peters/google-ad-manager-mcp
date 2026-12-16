@@ -13,7 +13,7 @@ When a request's type and its text disagree (a "creative switch" whose notes ask
 
 ## Before you change anything
 1. Resolve the order or line item (`gam_find_orders`, `gam_find_line_items`) and read it (`gam_get_line_item`, `gam_get_order`): status, reservation, dates, goal, targeting, creatives. Say what it is now.
-2. If it is delivering, say what the change does to delivery (a pause stops it now; a targeting cut can leave it short). For a goal, date or targeting change on a guaranteed line item, check `gam_forecast_existing_line_item` first and give the forecast next to the plan.
+2. If it is delivering, say what the change does to delivery (a pause stops it now; a targeting cut can leave it short). For a goal, date or targeting change on a guaranteed line item, check `gam_forecast_existing_line_item` first and give the forecast next to the plan. It forecasts the line item as it is now: for new dates, a higher goal or narrower targeting, run `gam_forecast_availability` with the new values (`goal_impressions`, or `share_pct` for a Sponsorship) and say it is for a comparable new booking.
 
 ## Field changes (`operation: update`, only what changes)
 | Change | Fields | Watch |
@@ -24,6 +24,8 @@ When a request's type and its text disagree (a "creative switch" whose notes ask
 | Add geo or key-values | `targeting: {geoTargeting: {…}}` merges and keeps the ad units | |
 | Ad units | `targeting.inventoryTargeting.targetedAdUnits` is a list: send the whole new list | |
 | Frequency caps | `frequencyCaps` is a list: send all caps, `[]` removes them | |
+| Delivery: pacing, rotation, display creatives, day parts, limits, extension | `deliveryRateType`, `creativeRotationType`, `roadblockingType`, `targeting.dayPartTargeting`, `secondaryGoals`, `autoExtensionDays`: values in gam-booking | Read the current ones in `gam_get_line_item` `deliverySettings`. A Sponsorship's `goal.units` is a percentage. |
+| No delivery on certain dates (blackout) | `targeting.dateTimeRangeTargeting`: the periods it SHOULD run, see gam-booking | Extending the line item later means extending the last range too, or it stops there. |
 | Sizes | `creativePlaceholders`: the whole list | Attached creatives must still fit. Add a size only when the targeted ad units accept it (`gam_ad_unit_tree size:`). |
 | Device, geo, key-values | `targeting.technologyTargeting`, `geoTargeting`, `customTargeting`: shapes in gam-booking | Ids from the lookup tools. |
 | Teams, labels | order `appliedTeams`; `appliedLabels`: whole lists | |
@@ -42,7 +44,7 @@ When a request's type and its text disagree (a "creative switch" whose notes ask
 ## Creatives
 - **The order or line item cannot be found** (a creative switch or change for a campaign that is not in GAM): say so, show what you searched (name, advertiser, dates), and stop. Never create a new order to have something to change.
 - **Swap**: a new file first becomes a creative (`entity: creative`, `fields: {displayName, advertiser, size, imageCreative: {primaryImageAsset: {file}, destinationUrl}}`, the old creative's advertiser and click-through from `gam_find_creatives` or `gam_line_item_creatives`); then attach it (`entity: line_item_creative`, `fields: {lineItem, creative}`), then `deactivate` the old attachment (id `"<line item id>/<creative id>"`). Deactivate rather than delete an attachment that served, so its history stays.
-- **Add creatives to a booking**: check each file against the line item's placeholders before uploading (the attach plan names the sizes that fit). A file that fits none: ask whether to add the size; do not upload it first (an uploaded creative cannot be deleted, only left unattached).
+- **Add creatives to a booking**: check each file against the line item's placeholders before uploading (the attach plan names the sizes that fit). A file that fits none: ask whether to add the size; do not upload it first (an uploaded creative cannot be deleted, only left unattached). The click-through must be the real landing page: GAM refuses example domains.
 - **Reuse**: a creative can be attached to any line item of the same advertiser whose sizes it fits; `gam_find_creatives` by advertiser.
 - **Per-attachment overrides**: an attachment can carry its own dates and sizes.
 - Creative activate/deactivate needs the network feature `ACTIVATE_AND_DEACTIVATE_CREATIVES`; without it, work on the attachments.

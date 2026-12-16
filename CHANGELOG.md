@@ -2,6 +2,30 @@
 
 Changes to the tools, their inputs and outputs, and their behaviour.
 
+## Unreleased
+
+### Added
+- **Reports can be sorted** (`gam_run_report` `sort`, applied by GAM), and every report is read in full (up to 100,000 rows) whatever `max_rows` is: `totals`, `having` and `flagged_only` cover the whole report, and an unsorted cut says it is not a ranking.
+- **Line item delivery settings**: `gam_get_line_item` returns `deliverySettings` (delivery rate, creative rotation, display creatives, limits, frequency caps, day parts, date ranges, auto extension, contracted units, custom pacing, budget, discount). `gam_diagnose_line_item` names the ones that hold delivery back.
+- `gam_forecast_availability` forecasts a share of voice (`share_pct`) and says how many impressions it comes to.
+- `gam_check_pacing` shows `neededPerDay` next to `recentPerDay`.
+- `gam_pricing_rules` names the key-values, devices and platforms a rule targets.
+- Plans refuse a share-of-voice goal above 100, an automatic extension over 7 days and a limit on a CPD line item, and say why.
+- Skills: setup settles exclusions and non-paid campaigns before it measures levels; the breakage check asks the user to look in their own change log before it calls a drop an outage; the pricing review asks about rates that look like typing errors; booking lists every delivery setting and says how to split a budget or volume over geos, sizes and prices.
+
+### Changed
+- The goal of a SPONSORSHIP, NETWORK or HOUSE line item is returned as `sharePct` and `shareOf` instead of `units`, which read as "100 impressions".
+- `gam_get_line_item`: `deliveryRateType` and `frequencyCaps` moved into `deliverySettings`; `gam_pricing_rules`: `otherTargeting.customTargeting` is now `otherTargeting.keyValues`.
+
+### Fixed
+- The 7-day delivery series was missing on lifetime-goal line items: GAM leaves it out, so `gam_check_pacing` and `gam_diagnose_line_item` now take it from a report.
+- `gam_forecast_availability` with `line_item_type: SPONSORSHIP` always failed: it sent a lifetime volume where GAM takes a daily percentage.
+- The last page of a list read with `page_token` no longer says `truncated`.
+- A parameter a tool does not know is refused. It was dropped silently, so a report with a misspelled `where` returned unfiltered numbers.
+- The hint on an incompatible report names the usual cause (ad requests or fill with an advertiser, order or line item field) instead of an option the tool does not have.
+- `gam_pql_query` says which tables disclose their columns, and lists known columns for 13 more.
+- The delivery skill lists live line items by type, instead of tens of thousands of header-bidding items.
+
 ## 1.1.0 — 2026-12-15
 
 ### Added

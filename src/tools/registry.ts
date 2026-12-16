@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { ZodRawShape } from "zod";
+import { z, type ZodRawShape } from "zod";
 import { toolError } from "../gam/errors.js";
 import { toolJson } from "../gam/shape.js";
 import { log } from "../log.js";
@@ -79,7 +79,8 @@ export function registerTools(server: McpServer, tools: Array<GamTool<ZodRawShap
       tool.name,
       {
         description: tool.description,
-        inputSchema: tool.inputSchema,
+        // strict: a misspelled `where` must fail, not return unfiltered network-wide data
+        inputSchema: z.object(tool.inputSchema).strict(),
         annotations: annotationsFor(tool),
         _meta: metaFor(tool),
       },

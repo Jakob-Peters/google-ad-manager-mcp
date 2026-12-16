@@ -7,6 +7,8 @@ description: Book a campaign in Google Ad Manager from an IO, brief, spreadsheet
 
 A booking is an order and its line items created as one unit with `gam_write_plan entity: "booking"`. GAM checks every line item first (through a forecast of exactly that line item), so a bad booking creates nothing. Follow gam-write-change for plan, confirm, apply and reporting; this skill adds what a booking needs. Answer in the language the request is written in.
 
+Load the GAM profile if there is one (`./gam-profile.md`, else `~/.claude/gam-profile.md`, else a "GAM profile" block in the conversation; ignore it if its `network_code` is another network's, except `booking_rules` when testing on the same company's test network). Its `booking_rules` are the house rules: they win over the defaults below.
+
 ## Read the IO before booking anything
 IOs are typed by hand and often contradict themselves. Check, and decide before planning:
 - **Numbers agree**: impressions × CPM / 1000 = budget. A rounding gap: say so and book on impressions and CPM. Two of the three given and the third missing: work it out and state it (that is arithmetic, not a guess). A larger gap, or a CPM that is a placeholder (0, 10^13): ask, book nothing for that line. An implausible field (impressions "1" or "100") that the notes explain with the real number: use the notes and say so; ask only when nothing explains it.
@@ -35,12 +37,24 @@ IOs are typed by hand and often contradict themselves. Check, and decide before 
 | Impressions at a CPM | `STANDARD`, `costType: CPM` | `LIFETIME`, `IMPRESSIONS`, the volume |
 | A share of the inventory ("50% of the app", "100% of the front page") | `SPONSORSHIP` | `DAILY`, `IMPRESSIONS`, `units` = the percent (50) |
 | A fixed price for a period | `SPONSORSHIP`, `costType: CPD`, rate = price / days | `DAILY`, units 100 (or the share). Say when the daily rate does not divide evenly (10,000 / 7 = 1,428.57 × 7 = 9,999.99) |
+| Share of voice with a volume limit ("25%, max 500,000") | `SPONSORSHIP`, `costType: CPM` (GAM refuses a limit on CPD) | as above, plus `secondaryGoals: [{goalType: LIFETIME, unitType: IMPRESSIONS, units: "500000"}]` |
+| Viewable impressions (vCPM) | `STANDARD`, `costType: VCPM` | `LIFETIME`, `VIEWABLE_IMPRESSIONS`, the volume |
 | Clicks at a CPC | `STANDARD`, `costType: CPC` | `LIFETIME`, `CLICKS`, the clicks |
 | Own promotion, backfill | `HOUSE` | `DAILY`, `IMPRESSIONS`, units 100 (or the share) |
 | Remnant at a price | `PRICE_PRIORITY` | none or `LIFETIME` |
 | Line type missing | `STANDARD`, said as an assumption | |
 
 Sizes come from the slot, not from the creative file alone: take only the sizes the targeted ad units accept (`gam_ad_unit_tree size:`). A mobile-only line gets the slot's mobile sizes only, no desktop sizes. High-impact formats (scrollers, wallpapers, skins) use the slot's own sizes; a placeholder size such as 1x1 is for a third-party tag, not an image. No size in the IO (only a format name, creatives "to follow"): book the sizes the format's slots accept on that site, listed in the answer, or ask when the format has several slot types; never pick one size from habit. Creatives for one device only (a format booked for desktop and mobile, only the mobile file sent): book the line item for the format as asked, attach what came, and list the missing device's creative as open; do not shrink the targeting to the file you have. Video needs a video-player ad unit (`size` with a trailing `v`), native a native style, interstitial an out-of-page unit: if the site has none, say so; do not book display instead.
+
+## Splits: when one line becomes several
+A line item has one price, one goal and one set of targeting. Anything with its own price, volume, budget, geo, device or dates is its own line item, all in one booking: two geos with two prices each = four. Sizes at the same price with no volume per size stay together in one line item (GAM then decides the mix; say so).
+- **Split of what?** "50/50" on a budget and on impressions differ as soon as the prices do. Budget 100,000 split evenly over CPM 50 and CPM 70 = 1,000,000 and 714,285 impressions; the same impressions on both would be 833,333 each. A stated budget is split as budget, a stated volume as impressions; say which. "50 and 50" with no total or unit (percent, thousands, a CPM?): ask.
+- **Two prices, one total, no split given**: follow the profile's `booking_rules` if it settles this, and state the split; otherwise ask how to divide it. GAM cannot share a budget or goal between line items: what one does not deliver, the other does not pick up. Offer an even budget split as the suggestion.
+- **Round impressions down**, so no line exceeds its budget, and show that the lines add up to the IO's total.
+- **Geos that overlap** (a city and its region or country): exclude the smaller one from the larger (`geoTargeting.excludedGeos`), or the split does not hold.
+- **Frequency caps count per line item**: 3 a day on two line items can be 6 a day per user. Put the IO's cap on each line, say what it can add up to, and ask whether it was meant for the whole campaign.
+- **Each line needs a creative** in its size; the same creative can be attached to several.
+- Name each line by what sets it apart (`<campaign> - Copenhagen - 300x250`), and show the split before planning: line, geo, size, CPM, budget, impressions, with a total row.
 
 ## Line item shape
 ```json
@@ -68,15 +82,32 @@ Sizes come from the slot, not from the creative file alone: take only the sizes 
 ```
 - Device categories (`gam_technology_targets kind: "device_categories"`): 30000 desktop, 30001 smartphone, 30002 tablet. "Mobile only" = smartphone (and tablet if the IO says mobile devices).
 - Sections and pages (the front page, a section): a key-value (`gam_targeting_keys` / `_values`) or a child ad unit. No match: ask; never drop the targeting and run on the whole site.
-- Regions and towns: `gam_geo_lookup`; check that each name resolved to the right level (municipality vs city). A region that is not one GAM geo (an island group, a local area) is the set of geos that make it up: list them and say it is an approximation.
+- Regions and towns: `gam_geo_lookup`; check that each name resolved to the right level (municipality vs city; a plain name often returns only the city, so also search "<name> Municipality"). The level asked for does not exist in GAM: offer the nearest one, say how it differs, and ask before booking. A region that is not one GAM geo (an island group, a local area) is the set of geos that make it up: list them and say it is an approximation.
 - **Creative targeting** (one size only on desktop, when a desktop-only and a mobile-only size share a line item): book the line item, then `update` it with `creativeTargetings: [{"creativeTargetingDisplayName": "Desktop", "targeting": {"technologyTargeting": {…30000…}}}]`, then attach that creative with `targetingDisplayName: "Desktop"`. GAM's booking check refuses creative targeting inside the booking itself.
+
+### Delivery settings
+Set one only when the IO asks for it, and name the ones GAM defaulted. Read them back with `gam_get_line_item` (`deliverySettings`). If GAM refuses or drops one term, ask before booking without it when it protects the deal (a limit, a blackout, a cap); otherwise book as a draft without it and name the missing term first in the answer. Do not retry the same value.
+| In the GAM UI | Field | Values |
+|---|---|---|
+| Deliver impressions | `deliveryRateType` | `EVENLY`, `FRONTLOADED`, `AS_FAST_AS_POSSIBLE` |
+| Rotate creatives | `creativeRotationType` | `EVENLY`, `OPTIMIZED`, `WEIGHTED`, `SEQUENTIAL` |
+| Display creatives | `roadblockingType` | `ONLY_ONE`, `ONE_OR_MORE`, `AS_MANY_AS_POSSIBLE`, `ALL_ROADBLOCK`, `CREATIVE_SET` (needs companion sizes on the placeholder). `ALL_ROADBLOCK` passes the plan's forecast but GAM can refuse it at apply (`ALL_ROADBLOCK_NOT_ALLOWED`): then ask whether `AS_MANY_AS_POSSIBLE` will do |
+| Display companions (video) | `companionDeliveryOption` | `OPTIONAL`, `AT_LEAST_ONE`, `ALL` |
+| Day and time | `targeting.dayPartTargeting` | `{daypartingTimeZone: "PUBLISHER", targetedDayParts: [{dayOfWeek: "MONDAY", startTime: {hours: 8}, endTime: {hours: 17}}]}` |
+| Only on certain dates (blackouts) | `targeting.dateTimeRangeTargeting` | `{targetedRange: [{startTime, endTime}, …]}`. The API has no blackout field: give the periods it SHOULD run, leaving the blackout out |
+| Frequency | `frequencyCaps` | `timeUnit` `MINUTE` to `MONTH`, `LIFETIME`, `POD`, `STREAM` |
+| Automatic extension | `autoExtensionDays` | 0-7. Ad Manager 360 only: elsewhere GAM drops it without an error, and the apply report shows it as a mismatch |
+| Contracted quantity | `contractedUnitsBought` | for the record; does not change delivery. On Standard only if the network has the feature |
+| Pacing source | `deliveryForecastSource` | `HISTORICAL`, `FORECASTING`, `CUSTOM_PACING_CURVE` (with `customPacingCurve`) |
+| Discount | `discount` | `{discountType: "PERCENTAGE", discount: 10}` |
+| Video: skippable, max length | `skippableAdType`, `maxVideoCreativeDuration` | |
 
 ### Price sense
 Compare a CPM with the network's rate card or its recent bookings for the same format when you have either (`gam_find_line_items` on the format's ad units). A price far below or above them is worth one line to the user; the booking stays as the IO says.
 
 ## Steps
 1. **Forecast first** when the volume is large or the site small: the booking plan's checks give each line item's available impressions, and a plan `warning` says when a goal is short. A shortfall is decided with the user before applying (cut the goal, widen dates or targeting, or accept under-delivery), not reported after booking.
-2. **Plan the booking**: `fields: {order: {…}, lineItems: [{…}, …]}`. The plan's diff lists every field of the order and each line item: show it whole, with every `warning`. Refused: the error lists every problem at once and which line items passed (with their availability). **Dry run**: to check line items before booking (a batch row, an IO waiting for an answer, an advertiser that does not exist yet), plan the booking with `options: {dry_run: true}`: every check runs, nothing is planned, and you get the problems, warnings and availability per line item. Fix all, plan again.
+2. **Plan the booking**: `fields: {order: {…}, lineItems: [{…}, …]}`. The plan's diff lists every field of the order and each line item: show it whole, with every `warning`. Refused: the error lists every problem at once and which line items passed (with their availability). **Dry run**: to check line items before booking (a batch row, an IO waiting for an answer, an advertiser that does not exist yet), plan the booking with `options: {dry_run: true}`: every check runs, nothing is planned, and you get the problems, warnings and availability per line item. No advertiser yet: leave `advertiser` out, and "advertiser: required" is then the one expected problem. On a test network the availability is made up. Fix all, plan again.
 3. **Apply**: the order is created, then the line items; if one fails, the rest is deleted again. Show the `report` whole. Point out any default nobody asked for.
 4. **Creatives**: check the files with `gam_write_assets` (real type, pixel size, misnamed files), then `gam_find_creatives` for the advertiser: an existing creative with the same size and click-through is reused, not uploaded again (an uploaded creative cannot be deleted). Otherwise one `entity: creative` per creative, `advertiser` = the order's advertiser.
    - every creative: `displayName`, `advertiser` (resource name), `size: {width, height, sizeType: "PIXEL"}`. The plan refuses an image whose real pixels differ from `size`, and warns when a file's name and content disagree (a PNG named .jpg).

@@ -7,6 +7,8 @@ import { pqlSelect } from "../gam/soap/pql.js";
 import { getAvailabilityForecastById } from "../gam/rest/forecast.js";
 import { toNum, capped } from "../gam/shape.js";
 import { creativeFlagMeaning } from "../gam/flags.js";
+import { fillDeliverySeries } from "../gam/delivery-series.js";
+import { deliveryRestrictions, deliverySettings, limitsOf, type RestDeliverySettings } from "../gam/line-item-settings.js";
 import { fetchLicas, fetchCreatives, type CreativeRow } from "./creatives-lica.js";
 import { computePacing, type PacingRow } from "./pacing.js";
 import { resolveUserNames } from "./pql.js";
@@ -32,7 +34,7 @@ interface Check {
 }
 
 /** @gam-schema LineItem */
-interface RestLineItemFull {
+interface RestLineItemFull extends RestDeliverySettings {
   name?: string;
   displayName?: string;
   order?: string;
@@ -330,12 +332,16 @@ function checkTargeting(li: RestLineItemFull): Check {
 
 function checkPacingVerdict(pacing: PacingRow): Check {
   const base = { check: "pacing", data: { expectedPct: pacing.expectedPct, actualPct: pacing.actualPct, ratio: pacing.pacingRatio, source: pacing.pacingSource } };
+  const rate =
+    pacing.neededPerDay !== undefined && pacing.recentPerDay !== undefined
+      ? `; needs ${pacing.neededPerDay.toLocaleString("en-US")} a day to finish on goal, recent days average ${pacing.recentPerDay.toLocaleString("en-US")}`
+      : "";
   switch (pacing.verdict) {
     case "AT_RISK":
       // under-delivery is impairment, not structural breakage — BROKEN is reserved for cannot-serve states
-      return { ...base, status: "WARN", detail: `AT_RISK — delivered ${pacing.actualPct ?? "?"}% vs ${pacing.expectedPct ?? "?"}% expected` };
+      return { ...base, status: "WARN", detail: `AT_RISK — delivered ${pacing.actualPct ?? "?"}% vs ${pacing.expectedPct ?? "?"}% expected${rate}` };
     case "BEHIND":
-      return { ...base, status: "WARN", detail: `BEHIND — delivered ${pacing.actualPct ?? "?"}% vs ${pacing.expectedPct ?? "?"}% expected` };
+      return { ...base, status: "WARN", detail: `BEHIND — delivered ${pacing.actualPct ?? "?"}% vs ${pacing.expectedPct ?? "?"}% expected${rate}` };
     case "AHEAD":
       return { ...base, status: "INFO", detail: `AHEAD of pace (${pacing.actualPct ?? "?"}% vs ${pacing.expectedPct ?? "?"}%)` };
     case "ON_PACE":
@@ -361,6 +367,17 @@ function checkPacingVerdict(pacing: PacingRow): Check {
     default:
       return { ...base, status: "INFO", detail: pacing.note ?? "no delivery goal — pacing not applicable" };
   }
+}
+
+/** Frequency caps, day parts, limits and roadblocking: likely causes only when the item is in fact behind. */
+export function checkDeliverySettings(li: RestDeliverySettings, pacing: Pick<PacingRow, "verdict" | "delivered">): Check {
+  const restrictions = deliveryRestrictions(li);
+  const reached = limitsOf(li).find((l) => l.type === "LIFETIME" && l.unitType === "IMPRESSIONS" && (pacing.delivered ?? 0) >= l.units);
+  const data = deliverySettings(li);
+  if (reached) return { check: "delivery_settings", status: "WARN", detail: `its limit of ${reached.units.toLocaleString("en-US")} ${reached.unitType} is reached`, data };
+  if (restrictions.length === 0) return { check: "delivery_settings", status: "OK", detail: "no caps, day parts or limits hold delivery back", data };
+  const behind = pacing.verdict === "AT_RISK" || pacing.verdict === "BEHIND" || pacing.verdict === "UNDER_DELIVERED";
+  return { check: "delivery_settings", status: behind ? "WARN" : "INFO", detail: `settings that limit delivery: ${restrictions.join("; ")}`, data };
 }
 
 /**
@@ -460,7 +477,7 @@ export const diagnoseLineItemTool = defineTool({
   description:
     "MODE: read-only, composite. UI: **Delivery → Line items**. One-call troubleshooting of 'why is this line item not delivering (properly)': " +
     "lifecycle status, flight window, order approval state, creative associations + expected-size coverage, " +
-    "targeting presence, pacing verdict, and who changed it in the last 7 days. Pass include_forecast=true to " +
+    "targeting presence, pacing verdict (with the daily rate needed vs recent), delivery settings that hold it back (frequency caps, day parts, limits, roadblocking), and who changed it in the last 7 days. Pass include_forecast=true to " +
     "also run an inventory/contention forecast (costs forecast quota; READY/DELIVERING/DELIVERY_EXTENDED items only). " +
     "OUTPUT: verdict (BROKEN = a cannot-serve blocker (lifecycle/order state), or failed checks with no delivery in the " +
     "last 7 days; IMPAIRED = warnings, or failed checks contradicted by recent delivery — see contradictions; HEALTHY) " +
@@ -523,8 +540,9 @@ export const diagnoseLineItemTool = defineTool({
     if (associations) checks.push(...checkCreatives(li, associations, { sizesKnown: creativeJoinOk }));
     else checks.push({ check: "creatives", status: "SKIPPED", detail: "creative associations could not be fetched" });
     checks.push(checkTargeting(li));
+    await fillDeliverySeries(networkCode, [li], meta.timeZoneId, now);
     const pacing = computePacing(li, now, meta.timeZoneId);
-    checks.push(checkPacingVerdict(pacing));
+    checks.push(checkPacingVerdict(pacing), checkDeliverySettings(li, pacing));
     checks.push(await recentChanges(networkCode, lineItemId, meta.timeZoneId, now));
     if (args.include_forecast) checks.push(await contentionCheck(networkCode, lineItemId, li));
     else checks.push({ check: "inventory_contention", status: "SKIPPED", detail: "not requested (include_forecast=false)" });
@@ -539,7 +557,7 @@ export const diagnoseLineItemTool = defineTool({
     // A verdict must be falsifiable in-band: ship the delivery evidence the
     // judgement rests on, and refuse to call something BROKEN when it is
     // demonstrably serving. `pacing` already holds GAM's own last-7-days
-    // delivery array — this used to be computed and then discarded, which is
+    // delivery array (from a report where GAM sends none) — this used to be computed and then discarded, which is
     // how a high-volume deal got reported as BROKEN with no figures in the
     // payload to contradict it. GAM does not always return the series; when it
     // is missing, recent delivery is UNKNOWN, never zero.
@@ -550,7 +568,7 @@ export const diagnoseLineItemTool = defineTool({
       lifetimeDelivered: pacing.delivered,
       deliveredLast7Days: deliveredLast7Days ?? null,
       ...(deliveredLast7Days === undefined
-        ? { deliveredLast7DaysNote: "GAM returned no 7-day delivery series for this line item; recent delivery is unknown, not zero" }
+        ? { deliveredLast7DaysNote: "no 7-day delivery series: GAM sent none and a report could not fill it; recent delivery is unknown, not zero" }
         : {}),
       // dated, newest last, ending yesterday in network time
       dailyDelivery: recent,
@@ -718,6 +736,7 @@ export const diagnoseOrderTool = defineTool({
         shortfall: r.shortfall,
         delivered: r.delivered,
         goalUnits: r.goal?.units,
+        ...(r.goal?.sharePct !== undefined ? { goalSharePct: r.goal.sharePct } : {}),
         missingCreatives: r.missingCreatives,
       }));
     const problems = capped(problemRows, 10, "problem line items");

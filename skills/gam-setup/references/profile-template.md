@@ -56,6 +56,8 @@ ad_unit_ids:           # comma-separated ids to leave out (test units, deprecate
 order_ids:
 order_name_patterns:   # e.g. "(test)", "house -"
 advertiser_ids:
+non_paid:              # how unpaid campaigns are recognised, e.g. "(bonus)" in the line item name; their revenue is on paper only
+booking_rules:         # house rules for bookings, e.g. "two prices, no split given: split the budget evenly"; naming; default pacing
 
 ## Notes
 <!-- Naming conventions, known quirks, seasonal patterns, anything the skills should know. -->

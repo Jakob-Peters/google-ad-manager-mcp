@@ -5,6 +5,8 @@ import { and, cond } from "../gam/rest/filter.js";
 import { creativeFlagMeaning } from "../gam/flags.js";
 import { deliverySeriesDates, toNum } from "../gam/shape.js";
 import { networkMeta } from "../gam/network-meta.js";
+import { fillDeliverySeries, type SeriesItem } from "../gam/delivery-series.js";
+import { goalBlock, type GoalBlock } from "../gam/line-item-settings.js";
 import { defineTool } from "./registry.js";
 
 /**
@@ -59,7 +61,7 @@ export interface PacingRow {
   type?: string;
   status?: string;
   costType?: string;
-  goal?: { type?: string; unitType?: string; units?: number };
+  goal?: GoalBlock;
   delivered?: number;
   expectedPct?: number;
   actualPct?: number;
@@ -72,6 +74,10 @@ export interface PacingRow {
   verdict: PacingVerdict;
   pacingSource?: "gam_delivery_indicator" | "elapsed_time_math";
   daysRemaining?: number;
+  /** Goal units needed per remaining day to finish on goal. Lifetime goals in flight only. */
+  neededPerDay?: number;
+  /** Average of dailyDelivery: compare with neededPerDay to see whether it catches up. */
+  recentPerDay?: number;
   /** Newest LAST. Ends YESTERDAY in network time — never contains a partial today. */
   dailyDelivery?: Array<{ date: string; units: number }>;
   /** States that every dated entry is a COMPLETE day, so a drop is a real change. */
@@ -128,7 +134,7 @@ function verdictFromRatio(ratio: number): PacingVerdict {
   return "AT_RISK";
 }
 
-export function computePacing(li: RestLineItemPacing, now: Date, timeZoneId?: string): PacingRow {
+export function computePacing(li: RestLineItemPacing & Pick<SeriesItem, "seriesFromReport">, now: Date, timeZoneId?: string): PacingRow {
   const goalUnits = toNum(li.goal?.units);
   const hasGoal = Boolean(li.goal && li.goal.goalType !== "NONE" && goalUnits !== undefined && goalUnits > 0);
   // The delivered counter MUST match the goal's unit, or attainment is nonsense:
@@ -155,9 +161,18 @@ export function computePacing(li: RestLineItemPacing, now: Date, timeZoneId?: st
     type: li.lineItemType,
     status: li.status,
     costType: li.costType,
-    goal: hasGoal ? { type: li.goal?.goalType, unitType: li.goal?.unitType, units: goalUnits } : undefined,
+    goal: hasGoal ? goalBlock(li.goal, li.lineItemType) : undefined,
     delivered,
     daysRemaining,
+    ...(() => {
+      const series = (li.stats?.deliveryData ?? []).map(Number);
+      const absolute = goalAttainment(li, delivered, goalUnits, hasGoal);
+      const live = li.status === "DELIVERING" || li.status === "DELIVERY_EXTENDED" || li.status === "READY";
+      return {
+        ...(absolute && live && daysRemaining ? { neededPerDay: Math.ceil(absolute.shortfall / Math.max(1, daysRemaining)) } : {}),
+        ...(series.length ? { recentPerDay: Math.round(series.reduce((a, b) => a + b, 0) / series.length) } : {}),
+      };
+    })(),
     dailyDelivery: (() => {
       const units = (li.stats?.deliveryData ?? []).map(Number);
       if (units.length === 0) return undefined;
@@ -171,7 +186,8 @@ export function computePacing(li: RestLineItemPacing, now: Date, timeZoneId?: st
     // dismissed as an artefact, which is the more expensive mistake.
     dailyDeliveryNote:
       (li.stats?.deliveryData ?? []).length > 0
-        ? "every entry is a COMPLETE day and the series ends yesterday in network time — there is no partial current day here, so a fall in the last value is a real change, not a reporting lag"
+        ? "every entry is a COMPLETE day and the series ends yesterday in network time — there is no partial current day here, so a fall in the last value is a real change, not a reporting lag" +
+          (li.seriesFromReport ? " (from a report: GAM sends no series on this line item)" : "")
         : undefined,
     missingCreatives: li.missingCreatives,
     missingCreativesInformative: creativeFlagMeaning(li.lineItemType).meaningful,
@@ -252,11 +268,11 @@ const PACING_FIELDS =
 export const checkPacingTool = defineTool({
   name: "gam_check_pacing",
   description:
-    "MODE: read-only, instant (live line-item stats — no report job). UI: **Delivery → Line items** (delivery progress). Pacing verdicts for one line item or a " +
+    "MODE: read-only. Live line-item stats; a short report fills the 7-day series where GAM sends none (seconds). UI: **Delivery → Line items** (delivery progress). Pacing verdicts for one line item or a " +
     "whole order: AHEAD (≥105% of expected) / ON_PACE (95–105%) / BEHIND (80–95%) / AT_RISK (<80%) / COMPLETED / " +
     "UNDER_DELIVERED (flight ended below 99% of goal) / NOT_DELIVERING / NO_GOAL. Uses GAM's own delivery indicator (expected vs actual %, correct for all goal types " +
     "incl. DAILY/CPD) with elapsed-time math as fallback. OUTPUT: per-line-item rows with expected/actual %, " +
-    "pacing ratio, 7-day daily delivery series, days remaining, missing-creatives flag; order mode adds a verdict " +
+    "pacing ratio, 7-day daily delivery series, recentPerDay vs neededPerDay, days remaining, missing-creatives flag; order mode adds a verdict " +
     "summary. WHEN TO USE: 'how is campaign X pacing', daily delivery checks, finding under-delivering items. " +
     "For 'will it catch up' use gam_forecast_delivery (predicted delivery); for remaining inventory use gam_forecast_existing_line_item.",
   inputSchema: {
@@ -280,6 +296,7 @@ export const checkPacingTool = defineTool({
 
     if (lineItemId) {
       const li = (await restGet(`networks/${networkCode}/lineItems/${lineItemId}`, networkCode)) as RestLineItemPacing;
+      await fillDeliverySeries(networkCode, [li], timeZoneId, now);
       return { networkCode, timeZoneId, pacing: computePacing(li, now, timeZoneId) };
     }
 
@@ -294,6 +311,7 @@ export const checkPacingTool = defineTool({
         params: { $fields: `nextPageToken,lineItems(${PACING_FIELDS})` },
       },
     );
+    await fillDeliverySeries(networkCode, items, timeZoneId, now);
     let rows = items.map((li) => computePacing(li, now, timeZoneId));
     const summary: Record<string, number> = {};
     for (const row of rows) summary[row.verdict] = (summary[row.verdict] ?? 0) + 1;

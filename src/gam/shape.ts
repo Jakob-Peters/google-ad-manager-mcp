@@ -76,7 +76,8 @@ export function page<T>(
   // hasMore: callers that page upstream (REST pageToken) pass exhaustion state
   // explicitly — items.length == limit alone cannot prove completeness.
   const nextOffset =
-    truncated || opts.hasMore || (opts.total !== undefined && offset + sliced.length < opts.total)
+    // an explicit false wins over total: on the last page_token page, offset is 0 and the count alone looks short
+    truncated || (opts.hasMore ?? (opts.total !== undefined && offset + sliced.length < opts.total))
       ? offset + sliced.length
       : undefined;
   return {

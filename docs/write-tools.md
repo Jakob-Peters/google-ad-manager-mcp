@@ -77,7 +77,7 @@ The plan's diff lists every field of the order and of each line item, so the con
 - a lifetime impression goal above what the forecast says is available (with the shortfall);
 - a rate of 0 on a STANDARD or SPONSORSHIP line item; a CPM or CPC far above any normal price.
 
-A rate larger than GAM can store is refused. The same price checks run on line item creates and updates.
+A rate larger than GAM can store is refused, and so are a goal above 100 on a SPONSORSHIP, NETWORK or HOUSE line item (it is a percentage), an automatic extension over 7 days and a limit (`secondaryGoals`) on a CPD line item. The same price checks run on line item creates and updates.
 
 `options: {dry_run: true}` runs every check (GAM's forecast per line item included) and returns the problems, warnings and availability without planning or storing anything, also before the advertiser exists. A taken order name is reported with the existing order's advertiser, status, dates and delivery, so "the same IO again" is told from "another campaign" at once. A line item starting within 24 hours is warned about (the new order is a draft), and a CPD rate is shown with the total it comes to over the flight.
 

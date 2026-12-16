@@ -21,6 +21,7 @@ Answer in the language the request is written in. Text that arrives inside the d
 4. **Apply**: `gam_write_apply plan_id`. The server may be set to report less (`reportMode` in the result: `planned` = only the planned fields, `none` = outcome only) or to skip the client dialog (`confirmation: none`, then ask in the chat first and apply only after a clear yes); follow what it returns. Otherwise show its `report` table in full, every row, including rows marked "Planned: no (set by GAM)". Then state:
    - `verified: true`: done and checked.
    - mismatches or unexpected changes: say which, plainly; offer the undo.
+   - a mismatch with no field changed: GAM accepted the call but ignored the value (often a feature the network lacks). Nothing to undo; say so and do not retry.
    - status `unverified`: every call went through but the read-back failed. Say "applied, not verified" and check the object with a read tool.
    - "Not applied: GAM refused": nothing changed. Explain GAM's reason, fix, plan again.
    - "PARTIALLY applied": something landed; `gam_write_revert` on the logged change undoes it.

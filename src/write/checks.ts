@@ -59,6 +59,13 @@ export function lineItemFindings(li: Obj, label = "line item"): Findings {
     const n = Number(goal.units);
     if (!(Number.isInteger(n) && n >= 1 && n <= 2147483647)) out.problems.push(`${label}: goal units ${String(goal.units)} must be a whole number between 1 and 2,147,483,647`);
   }
+  if (["SPONSORSHIP", "NETWORK", "HOUSE"].includes(String(li.lineItemType)) && Number(goal?.units) > 100) {
+    out.problems.push(`${label}: goal ${String(goal!.units)} on a ${String(li.lineItemType)} line item is a PERCENTAGE of the inventory, not impressions; use 1-100 (an impression limit goes in secondaryGoals)`);
+  }
+  if (li.costType === "CPD" && (li.secondaryGoals as unknown[] | undefined)?.length) {
+    out.problems.push(`${label}: GAM takes no limit (secondaryGoals) on a CPD line item; book it as CPM with the limit, or CPD without one`);
+  }
+  if (Number(li.autoExtensionDays) > 7) out.problems.push(`${label}: autoExtensionDays ${String(li.autoExtensionDays)} is over GAM's maximum of 7`);
   const rate = li.rate as { units?: unknown; nanos?: unknown; currencyCode?: string } | undefined;
   const type = String(li.lineItemType ?? "");
   const cost = String(li.costType ?? "");

@@ -70,6 +70,8 @@ export interface AvailabilityForecastParams {
   frequencyCap?: { maxImpressions: number; timeUnit: "HOUR" | "DAY" | "WEEK" | "MONTH" | "LIFETIME"; numTimeUnits?: number };
   targeting: ForecastTargetingInput;
   lineItemType?: "STANDARD" | "SPONSORSHIP";
+  /** SPONSORSHIP only: its goal is a daily percentage of the matching impressions. */
+  sharePct?: number;
   includeContendingLineItems?: boolean;
   includeTargetingCriteriaBreakdown?: boolean;
   /** Adds a per-size breakdown (one ForecastBreakdownTarget per creative size). */
@@ -228,7 +230,10 @@ export function buildAvailabilityForecastBody(params: AvailabilityForecastParams
     // endTime is OUTPUT-only on REST; a request carrying it fails "Required value is missing"
     targetEndTime: zonedToUtc(parseIsoDate(params.endDate), 23, 59, 59, params.timeZoneId),
     creativePlaceholders: params.sizes.map((s) => ({ size: pixel(s) })),
-    goal: { goalType: "LIFETIME", unitType: "IMPRESSIONS", ...(params.goalImpressions ? { units: String(params.goalImpressions) } : {}) },
+    goal:
+      params.sharePct !== undefined
+        ? { goalType: "DAILY", unitType: "IMPRESSIONS", units: String(params.sharePct) }
+        : { goalType: "LIFETIME", unitType: "IMPRESSIONS", ...(params.goalImpressions ? { units: String(params.goalImpressions) } : {}) },
     targeting: targetingBody(params.targeting, params.networkCode),
   };
   if (params.frequencyCap) {

@@ -28,6 +28,17 @@ export interface ReportDateRange {
   end?: string; // YYYY-MM-DD
 }
 
+export interface ReportSort {
+  field: string;
+  descending?: boolean;
+}
+
+/** Client-side row filter (having, flagged_only): sees every row read, before the maxRows cut. */
+export type RowSelector = (rows: ReportTable["rows"], columns: string[], totalRowCount?: number) => ReportTable["rows"];
+
+/** Rows read per report, whatever max_rows is: totals and client-side filters must cover the report, not a page of it. */
+export const SCAN_ROWS = 100_000;
+
 export interface RunReportSpec {
   networkCode: string;
   dimensions: string[];
@@ -41,7 +52,11 @@ export interface RunReportSpec {
   /** Key ids backing templated dimensions (CUSTOM_DIMENSION_*, *_CUSTOM_FIELD_*, …). */
   keyIds?: Record<string, string[]>;
   currencyCode?: string;
+  /** Applied BY GAM (live-verified), so a top-N is right whatever the report's size. */
+  sort?: ReportSort[];
+  /** Rows RETURNED. The whole report is read either way, see SCAN_ROWS. */
   maxRows?: number;
+  select?: RowSelector;
   /** Poll timeout in ms (default 180s — reports can take minutes). */
   timeoutMs?: number;
   expandedCompatibility?: boolean;
@@ -232,6 +247,8 @@ async function runAndFetch(options: {
   filterDimensions?: string[];
   /** Flag names from the stored definition, IN ORDER — flagValues is positional against this. */
   flagNames?: string[];
+  select?: RowSelector;
+  sorted?: boolean;
 }): Promise<ReportTable> {
   const { reportResourceName, metrics, networkCode, maxRows, budget } = options;
   let dimensions = options.dimensions;
@@ -256,10 +273,10 @@ async function runAndFetch(options: {
   let totalRowCount: number | undefined;
   let dateRanges: unknown;
 
-  while (rows.length < maxRows) {
+  while (rows.length < SCAN_ROWS) {
     const params: Record<string, string> = {};
     if (pageToken) params.pageToken = pageToken;
-    params.pageSize = String(Math.min(10_000, maxRows - rows.length));
+    params.pageSize = "10000";
     const page = (await restGet(`${resultName}:fetchRows`, networkCode, { params })) as {
       rows?: Array<{
         dimensionValues?: ReportValue[];
@@ -291,7 +308,7 @@ async function runAndFetch(options: {
           : [];
       if (cell.length > 0 && cell[0]) flaggedRowCount += 1;
       rows.push([...dims, ...mets, ...cell]);
-      if (rows.length >= maxRows) break;
+      if (rows.length >= SCAN_ROWS) break;
     }
     pageToken = page.nextPageToken;
     if (!pageToken) break;
@@ -315,7 +332,14 @@ async function runAndFetch(options: {
   const totalsComplete = totalRowCount !== undefined ? rows.length >= totalRowCount : !pageToken;
   if (!totalsComplete) {
     valueNotes.push(
-      `totals cover the ${rows.length} fetched rows only${totalRowCount !== undefined ? ` (full result set has ${totalRowCount})` : ""} — raise max_rows for full totals`,
+      `totals cover the first ${rows.length} rows only${totalRowCount !== undefined ? ` (the report has ${totalRowCount})` : ""} — narrow with where or a shorter date range for full totals`,
+    );
+  }
+  const selected = options.select ? options.select(rows, columns, totalRowCount) : rows;
+  const shown = selected.length > maxRows ? selected.filter((_, i) => i < maxRows) : selected;
+  if (shown.length < selected.length) {
+    valueNotes.push(
+      `showing ${shown.length} of ${selected.length} rows, in ${options.sorted ? "the requested sort order" : "GAM's own order, NOT ranked: pass sort for a top list"}; totals cover all ${rows.length} rows read`,
     );
   }
   if (budget.warn) {
@@ -331,12 +355,12 @@ async function runAndFetch(options: {
           flagNote:
             `FLAGS_TRIGGERED holds the flag(s) GAM raised for that row — these are the report's own alert rules ` +
             `(${flagNames.join(", ")}), evaluated server-side. An empty cell means no rule fired. ` +
-            `${flaggedRowCount} of the ${rows.length} fetched row(s) tripped at least one.`,
+            `${flaggedRowCount} of the ${rows.length} row(s) read tripped at least one.`,
         }
       : {}),
-    rows,
+    rows: shown,
     totalRowCount,
-    truncated: totalRowCount !== undefined ? rows.length < totalRowCount : Boolean(pageToken),
+    truncated: shown.length < selected.length || !totalsComplete,
     dateRanges,
     reportName: reportResourceName,
     valueNotes,
@@ -523,6 +547,9 @@ async function runReportOnce(spec: RunReportSpec): Promise<ReportTable> {
     ...(spec.filters && spec.filters.length > 0 ? { filters: spec.filters } : {}),
     // templated dimensions read their key from these arrays BY INDEX
     ...Object.fromEntries(Object.entries(spec.keyIds ?? {}).filter(([, v]) => v.length > 0)),
+    ...(spec.sort?.length
+      ? { sorts: spec.sort.map((s) => ({ field: spec.metrics.includes(s.field) ? { metric: s.field } : { dimension: s.field }, descending: s.descending ?? true })) }
+      : {}),
   };
 
   // 1) find-or-create (visibility defaults to HIDDEN — API-only, invisible in
@@ -542,6 +569,8 @@ async function runReportOnce(spec: RunReportSpec): Promise<ReportTable> {
     maxRows: spec.maxRows ?? 200,
     timeoutMs: spec.timeoutMs ?? 180_000,
     budget,
+    select: spec.select,
+    sorted: Boolean(spec.sort?.length),
   });
 }
 
@@ -553,6 +582,7 @@ async function runReportOnce(spec: RunReportSpec): Promise<ReportTable> {
 export async function runSavedReport(options: {
   reportId: string;
   networkCode: string;
+  select?: RowSelector;
   maxRows?: number;
   timeoutMs?: number;
 }): Promise<ReportTable & { reportType?: string; displayName?: string; definition?: Record<string, unknown> }> {
@@ -565,6 +595,7 @@ export async function runSavedReport(options: {
       reportType?: string;
       filters?: Array<{ fieldFilter?: { field?: { dimension?: string; metric?: string } } }>;
       flags?: Array<{ name?: string }>;
+      sorts?: Array<{ field?: { dimension?: string; metric?: string }; descending?: boolean }>;
     };
   };
   const dimensions = report.reportDefinition?.dimensions ?? [];
@@ -585,6 +616,8 @@ export async function runSavedReport(options: {
     maxRows: options.maxRows ?? 200,
     timeoutMs: options.timeoutMs ?? 180_000,
     budget,
+    select: options.select,
+    sorted: Boolean(report.reportDefinition?.sorts?.length),
     filterDimensions,
     flagNames: (report.reportDefinition?.flags ?? [])
       .map((f: { name?: string }, i: number) => f.name ?? `FLAG_${i + 1}`)

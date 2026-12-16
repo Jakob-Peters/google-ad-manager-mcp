@@ -4,6 +4,7 @@ import { restGet, restListAll, idFromResourceName } from "../gam/rest/client.js"
 import { and, cond, contains } from "../gam/rest/filter.js";
 import { deliveredBlock, deliverySeriesDates, VIEWABLE_UNAVAILABLE_NOTE, moneyFromRest, page, toNum, type Money } from "../gam/shape.js";
 import { networkMeta, dayBounds } from "../gam/network-meta.js";
+import { deliverySettings, goalBlock, type GoalBlock, type RestDeliverySettings } from "../gam/line-item-settings.js";
 import { creativeFlagMeaning } from "../gam/flags.js";
 import { defineTool } from "./registry.js";
 
@@ -14,7 +15,7 @@ import { defineTool } from "./registry.js";
  * stats (int64 strings + 7-day deliveryData), missingCreatives, targeting.
  */
 
-interface RestLineItem {
+interface RestLineItem extends RestDeliverySettings {
   name?: string;
   displayName?: string;
   externalLineItemId?: string;
@@ -71,7 +72,7 @@ interface LineItemRow {
   startTime?: string;
   endTime?: string;
   endTimeUnlimited?: boolean;
-  goal?: { type?: string; unitType?: string; units?: number };
+  goal?: GoalBlock;
   delivered?: { impressions?: number; clicks?: number; viewableImpressions?: number };
   missingCreatives?: boolean;
 }
@@ -82,7 +83,6 @@ function assertId(name: string, value: string): void {
 }
 
 function shapeRow(li: RestLineItem): LineItemRow {
-  const goalUnits = toNum(li.goal?.units);
   // some records carry the 9999 sentinel instead of the unlimited flag
   const unlimited = li.endTimeUnlimited || li.endTime?.startsWith("9999-");
   return {
@@ -98,10 +98,7 @@ function shapeRow(li: RestLineItem): LineItemRow {
     startTime: li.startTime,
     endTime: unlimited ? undefined : li.endTime,
     ...(unlimited ? { endTimeUnlimited: true } : {}),
-    goal:
-      li.goal && li.goal.goalType !== "NONE"
-        ? { type: li.goal.goalType, unitType: li.goal.unitType, units: goalUnits !== undefined && goalUnits >= 0 ? goalUnits : undefined }
-        : undefined,
+    goal: goalBlock(li.goal, li.lineItemType),
     delivered: li.stats ? deliveredBlock(li.stats, li.goal?.unitType).block : undefined,
     missingCreatives: li.missingCreatives,
     ...(li.missingCreatives
@@ -129,7 +126,8 @@ export const findLineItemsTool = defineTool({
   description:
     "MODE: read-only. UI: **Delivery → Line Items**. Search line items by name, order, status, type (STANDARD/SPONSORSHIP/PRICE_PRIORITY/" +
     "AD_EXCHANGE/NETWORK/HOUSE/…), cost type (CPM/CPC/CPD/…), missing-creatives flag, external id, or live-on " +
-    "date. OUTPUT: compact rows — id, name, order id+name, type, status, costType + rate, priority, dates, goal, " +
+    "date. OUTPUT: compact rows — id, name, order id+name, type, status, costType + rate, priority, dates, goal " +
+    "(units, or sharePct = share of voice for SPONSORSHIP/NETWORK/HOUSE), " +
     "delivered counts (live stats, no report needed), missingCreatives. " +
     "WHEN TO USE: finding line items for pacing/troubleshooting/forecast-by-id; 'all CPD sponsorships live this " +
     "week'; 'line items missing creatives'. To search by advertiser: find their orders first (gam_find_orders), " +
@@ -209,7 +207,8 @@ export const getLineItemTool = defineTool({
   name: "gam_get_line_item",
   description:
     "MODE: read-only. UI: **Delivery → Line Items**. Everything about ONE line item: identity, flight dates, cost + rate, goal, priority, " +
-    "creative placeholders (expected sizes), frequency caps, live delivered stats + 7-day daily delivery series + " +
+    "creative placeholders (expected sizes), deliverySettings (delivery rate, creative rotation, display creatives/roadblocking, " +
+    "limits, frequency caps, day parts, date ranges, auto extension, contracted units, custom pacing, budget, discount), live delivered stats + 7-day daily delivery series where GAM has one + " +
     "delivery indicator (expected vs actual %), labels, custom fields, notes — and the full targeting object " +
     "(include_targeting=false to trim). OUTPUT: one detailed record. " +
     "WHEN TO USE: troubleshooting ground truth for a specific line item; inputs for pacing analysis. " +
@@ -245,14 +244,13 @@ export const getLineItemTool = defineTool({
       reservationStatus: li.reservationStatus,
       archived: li.archived,
       environmentType: li.environmentType,
-      deliveryRateType: li.deliveryRateType,
       valueCpm: moneyFromRest(li.valueCpm),
       creativePlaceholders: (li.creativePlaceholders ?? []).map((p) => ({
         size: p.size ? `${p.size.width}x${p.size.height}` : undefined,
         expectedCreativeCount: p.expectedCreativeCount,
         sizeType: p.size?.sizeType,
       })),
-      frequencyCaps: li.frequencyCaps ?? [],
+      deliverySettings: deliverySettings(li),
       deliveryIndicator: li.deliveryIndicator,
       // same DATED shape as gam_check_pacing and gam_diagnose_line_item — an
       // undated array here while the other two are dated is the cross-tool
@@ -263,6 +261,7 @@ export const getLineItemTool = defineTool({
         const dates = deliverySeriesDates(new Date(), timeZoneId, units.length);
         return units.map((u, i) => ({ date: dates[i]!, units: u }));
       })(),
+      ...(li.stats?.deliveryData?.length ? {} : { dailyDeliveryNote: "GAM sends no 7-day series on this line item; gam_check_pacing fetches it from a report" }),
       appliedLabels: li.appliedLabels ?? [],
       customFieldValues: li.customFieldValues ?? [],
       notes: li.notes,

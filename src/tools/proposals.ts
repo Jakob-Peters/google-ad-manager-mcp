@@ -3,6 +3,7 @@ import { assertAllowedNetwork, getNetworkCode } from "../config.js";
 import { idFromResourceName, restGet, restListAll } from "../gam/rest/client.js";
 import { and, cond, contains } from "../gam/rest/filter.js";
 import { moneyFromRest, toNum, type Money } from "../gam/shape.js";
+import { goalBlock, type GoalBlock } from "../gam/line-item-settings.js";
 import { defineTool } from "./registry.js";
 import { defineRestListTool } from "./rest-list.js";
 
@@ -157,7 +158,7 @@ interface PliRow {
   lineItemType?: string;
   costType?: string;
   netRate?: Money;
-  goal?: { units?: number; unitType?: string; goalType?: string };
+  goal?: Omit<GoalBlock, "type"> & { goalType?: string };
   startTime?: string;
   endTime?: string;
   lineItemId?: string;
@@ -172,6 +173,8 @@ interface PliRow {
 }
 
 function shapePli(r: RawPli): PliRow {
+  const { type: goalType, ...goalRest } = goalBlock(r.goal, r.lineItemType) ?? {};
+  const goal = goalType ? { goalType, ...goalRest } : undefined;
   const last7 = (r.stats?.lastSevenDayImpressions ?? []).map((v) => toNum(v) ?? 0);
   return {
     id: idFromResourceName(r.name),
@@ -180,7 +183,7 @@ function shapePli(r: RawPli): PliRow {
     lineItemType: r.lineItemType,
     costType: r.costType,
     netRate: moneyFromRest(r.netRate),
-    goal: r.goal ? { units: toNum(r.goal.units), unitType: r.goal.unitType, goalType: r.goal.goalType } : undefined,
+    goal,
     startTime: r.startTime,
     endTime: r.endTime,
     lineItemId: idFromResourceName(r.lineItem),

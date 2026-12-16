@@ -13,7 +13,7 @@ Check, in order: `./gam-profile.md`, `~/.claude/gam-profile.md`, a "GAM profile"
 
 ## 2. Detect
 
-Use cheap reads first and at most two reports. Most detection questions are "does this exist, and how much?", so request small pages (`limit` 5-20) and read the `total` field. Full listings of sites, child publishers, deals or proposals run to tens of thousands of rows on large networks and flood the context without changing the answer.
+Use cheap reads first, then the few reports below. Most detection questions are "does this exist, and how much?", so request small pages (`limit` 5-20) and read the `total` field. Full listings of sites, child publishers, deals or proposals run to tens of thousands of rows on large networks and flood the context without changing the answer.
 
 | What | How |
 |---|---|
@@ -25,29 +25,37 @@ Use cheap reads first and at most two reports. Most detection questions are "doe
 | Open Bidding / mediation | `gam_yield_groups` |
 | Deals | `gam_private_auctions limit: 5`; `gam_find_proposals limit: 5` (read `total`) |
 | Floors | `gam_pricing_rules limit: 10` (count and a few examples) |
+| Non-paid campaigns | One report: last 30 complete days by `ADVERTISER_NAME`, `ORDER_NAME`, metrics `IMPRESSIONS`, `REVENUE`, `where LINE_ITEM_TYPE_NAME IN [Standard, Sponsorship]`, `sort` by `REVENUE`, `max_rows: 100`: look for a recurring marker (unpaid, bonus, barter, a short code in brackets), test campaigns, and an eCPM far above the rest (a placeholder price on a free campaign inflates revenue) |
 | Demand mix | Report 1: last 30 complete days, `DEMAND_CHANNEL_NAME` x `LINE_ITEM_TYPE_NAME`, metrics `IMPRESSIONS`, `REVENUE` |
 | Current levels | Report 2: same days, `INVENTORY_TYPE_NAME`, metrics `AD_REQUESTS`, `IMPRESSIONS`, `REVENUE`, `FILL_RATE`, `ACTIVE_VIEW_VIEWABLE_IMPRESSIONS`, `ACTIVE_VIEW_MEASURABLE_IMPRESSIONS` |
 
 If a report name is rejected, use the suggestion it returns (`gam_report_metadata report_type: HISTORICAL` lists them).
 
-**Reading the demand mix.** Compute the revenue share per channel and line item type. Some types are unambiguous: Ad Exchange, Open Bidding and preferred deals are programmatic; Sponsorship and Standard are guaranteed, almost always direct sold; House earns nothing. Two are not: **Price priority** and **Bulk** are header bidding (Prebid line items) at one publisher and direct remnant or filler at the next, and GAM cannot tell which. When they hold a meaningful share, ask (step 3). Only then propose a focus: direct share above about half = `direct_sold`, programmatic above about half = `open_market`, otherwise `mixed`. Guessing here would tilt every later report.
+**Exclusions come before levels.** Look for exclusion candidates (below) before running the two reports. If there are any, or possible non-paid lines, ask about them first (round 0) and run the level reports without the confirmed ones:
+- Ad units: `AD_UNIT_ID_ALL_LEVEL NOT_IN` on every report.
+- Non-paid: `NOT_CONTAINS` the marker on every name field that carries it (`ADVERTISER_NAME`, `ORDER_NAME`, `LINE_ITEM_NAME`; one is often not enough). GAM refuses `AD_REQUESTS` and `FILL_RATE` together with these filters, so split Report 2: impressions, revenue and viewability with both filters; requests and fill with the ad unit filter only.
+
+Levels measured with a test unit or someone else's inventory in them lead to wrong suggestions for every target.
+
+**Reading the demand mix.** Compute the revenue share per channel and line item type. Some types are unambiguous: Ad Exchange, Open Bidding and preferred deals are programmatic; Sponsorship and Standard are guaranteed, almost always direct sold; House earns nothing. Two are not: **Price priority** and **Bulk** are header bidding (Prebid line items) at one publisher and direct remnant or filler at the next, and the type alone does not tell which. Order names often do (`gam_find_orders search: "prebid"`, or the wrapper's name): show what you found as evidence. When they hold a meaningful share, ask (step 3). Only then propose a focus: direct share above about half = `direct_sold`, programmatic above about half = `open_market`, otherwise `mixed`. Guessing here would tilt every later report.
 
 **Reading current levels.** Per inventory type: fill, viewability (Σviewable ÷ Σmeasurable) and eCPM (Σrevenue ÷ Σimpressions × 1000), plus each type's share of revenue. These become the "your last 30 days" hints next to each target question.
 
-**Exclusion candidates.** Scan the level-1 units for names that are clearly not inventory: sandbox, test, demo, pixel, audience pixel, archive, deprecated. Propose them with their ids. Do not propose a unit just because it is marked special (explicitly targeted): those are often real sponsorship inventory.
+**Exclusion candidates.** Scan the level-1 units for names that are clearly not inventory: sandbox, test, demo, pixel, audience pixel, archive, deprecated. Propose them with their ids. Do not propose a unit just because it is marked special (explicitly targeted): those are often real sponsorship inventory. Then run one report by level-1 unit (30 days, `IMPRESSIONS`, `REVENUE`, sorted by `IMPRESSIONS`, `max_rows: 10`): one unit with an outsized share of impressions and far less revenue than the rest may be a partner's or someone else's inventory. Show its share and ask whether it counts as the user's own.
 
 ## 3. Ask
 
-Ask in at most four rounds (five when writes are in play) of multiple-choice questions where the client supports it, each with the detected answer marked as the suggestion and the current level shown next to every number. Offer "use my own history" wherever a number is asked: a blank target is a real answer, and it is better than a number the user picked to get through the form. Skip anything step 2 answered with certainty.
+Ask in at most four rounds (one more when round 0 applies, one more when writes are in play) of multiple-choice questions where the client supports it, each with the detected answer marked as the suggestion and the current level shown next to every number. Offer "use my own history" wherever a number is asked: a blank target is a real answer, and it is better than a number the user picked to get through the form. Skip anything step 2 answered with certainty.
 
+0. **What does not count** (only when step 2 found candidates, before the reports): which of the exclusion candidates (ad units, test campaigns) to leave out; whether some campaigns in GAM are not paid (bonus, barter, own promotion) and how to recognise them (a marker in the name, an advertiser, a label). Their revenue in GAM is on paper only: save the rule in `non_paid`, with the field or fields it sits in, so every later report can leave it out or show it apart.
 1. **Focus and demand**: focus (open market, direct sold, mixed); priorities (revenue and eCPM, price integrity, fill, viewability, pacing); what Price priority and Bulk line items are, when they matter.
 2. **Scope**: inventory in scope (web display, app, video, other), showing each one's revenue share; how a site maps to inventory (offer what the tree suggests).
 3. **Targets and alert levels**: viewability target or band; fill floor per unit class; eCPM and volume drop alerts; outage drop; pacing tolerance; minimum filler rate.
-4. **Reporting and exclusions**: audience (internal, management, publisher facing) and language; week start and comparison if they differ from Monday and previous period; the exclusion candidates found in step 2, plus any orders or advertisers to leave out.
+4. **Reporting and exclusions**: audience (internal, management, publisher facing) and language; week start and comparison if they differ from Monday and previous period; any further orders or advertisers to leave out.
 
 5. **Writes**, only if the user will make changes through the write tools (`gam_write_plan` is listed, or they say so): whether writes are on and where (off, test network, production sandbox); confirmation (`client`: they approve each write in a dialog, the default; `none`: Claude asks in the chat, test network only); what to show after a write (`full`: every changed field including GAM's defaults, the default; `planned`: only the fields asked for; `none`: just the outcome); the write log (`on`, needed for undo after a restart, or `off`); an audit trail (off, a file, or an https endpoint for a shared log). Recommend the defaults and say what each choice gives up.
 
-If the user cannot answer now (for example, "just use what you find"), fill in what was detected and what the user did say, and leave everything else blank: targets, priorities, and the Exclusions fields too. List the exclusion candidates (with ids) and the other open questions in the profile's Notes so the next setup run can finish them. An exclusion hides inventory from every later report, so it needs the user's yes; a wrongly excluded unit is much harder to notice than a missing exclusion.
+If the user cannot answer now (for example, "just use what you find"), fill in what was detected and what the user did say, and leave everything else blank: focus (unless the mix settles it), targets, priorities, and the Exclusions fields too. List the exclusion candidates (with ids) and the other open questions in the profile's Notes so the next setup run can finish them. An exclusion hides inventory from every later report, so it needs the user's yes; a wrongly excluded unit is much harder to notice than a missing exclusion.
 
 ## 4. Save
 

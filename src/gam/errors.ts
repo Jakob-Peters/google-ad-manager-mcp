@@ -45,7 +45,7 @@ const HINTS: Array<{ pattern: RegExp; type: string; hint: string }> = [
   {
     pattern: /REPORT_ERROR_CONSTRAINTS_INCOMPATIBILITY|are not compatible/i,
     type: "REPORT_INCOMPATIBLE",
-    hint: "Dimension/metric combination not allowed. Retry with expandedCompatibility, or split into single-dimension reports and join on stable values.",
+    hint: "Dimension/metric combination not allowed, filters included (already retried with expanded compatibility). Most common cause: AD_REQUESTS, UNFILLED_IMPRESSIONS or FILL_RATE with an advertiser, order or line item dimension or filter. Split the report: those metrics in one, the rest in another.",
   },
   {
     pattern: /NOT_FOUND|does not exist|^\s*404\b/i,

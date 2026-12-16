@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { idFromResourceName } from "../gam/rest/client.js";
-import { and, cond, contains } from "../gam/rest/filter.js";
-import { moneyFromRest, type Money } from "../gam/shape.js";
+import { idFromResourceName, restGet } from "../gam/rest/client.js";
+import { and, cond, contains, or } from "../gam/rest/filter.js";
+import { capped, moneyFromRest, type Money } from "../gam/shape.js";
 import { summarizeTargeting } from "./diagnose.js";
 import { defineRestListTool } from "./rest-list.js";
 
@@ -113,6 +113,115 @@ export function shapeSubrule(s: RawSubrule): Record<string, unknown> {
 }
 
 const AD_UNIT_SAMPLE = 10;
+const VALUE_SAMPLE = 20;
+
+interface CustomTargeting {
+  customTargetingClauses?: Array<{
+    customTargetingLiterals?: Array<{ customTargetingKey?: string; negative?: boolean; customTargetingValues?: string[] }>;
+    audienceSegmentTargetings?: unknown[];
+    cmsMetadataTargetings?: unknown[];
+  }>;
+}
+interface DeviceCategories {
+  targetedCategories?: string[];
+  excludedCategories?: string[];
+}
+/** Ids until `nameTargeting` swaps in the names. */
+interface KeyValueCondition {
+  key?: string;
+  is: "any of" | "none of";
+  values: string[];
+  valuesTotal?: number;
+}
+interface ReadableTargeting {
+  keyValues?: { anyOf: Array<{ allOf: KeyValueCondition[]; audienceSegments?: number; cmsMetadata?: number }> };
+  devices?: { targeted?: string[]; excluded?: string[] };
+  [dimension: string]: unknown;
+}
+
+const ids = (list: string[] | undefined) => (list ?? []).map((v) => idFromResourceName(v) ?? v);
+
+/** Key-values and devices spelled out (they decide what the rule covers); every other dimension as counts. */
+function readableTargeting(targeting: Record<string, unknown>, full: boolean): ReadableTargeting {
+  const { customTargeting, technologyTargeting, requestPlatformTargeting, ...rest } = targeting as {
+    requestPlatformTargeting?: { requestPlatforms?: string[] };
+    customTargeting?: CustomTargeting;
+    technologyTargeting?: { deviceCategoryTargeting?: DeviceCategories };
+  };
+  const { deviceCategoryTargeting: device, ...otherTechnology } = technologyTargeting ?? {};
+  return {
+    ...(customTargeting?.customTargetingClauses?.length
+      ? {
+          keyValues: {
+            anyOf: customTargeting.customTargetingClauses.map((c) => ({
+              allOf: (c.customTargetingLiterals ?? []).map((l) => {
+                const all = ids(l.customTargetingValues);
+                const shown = full ? { items: all, truncated: false } : capped(all, VALUE_SAMPLE, "values");
+                return {
+                  key: idFromResourceName(l.customTargetingKey),
+                  is: l.negative ? ("none of" as const) : ("any of" as const),
+                  values: shown.items,
+                  ...(shown.truncated ? { valuesTotal: all.length } : {}),
+                };
+              }),
+              ...(c.audienceSegmentTargetings?.length ? { audienceSegments: c.audienceSegmentTargetings.length } : {}),
+              ...(c.cmsMetadataTargetings?.length ? { cmsMetadata: c.cmsMetadataTargetings.length } : {}),
+            })),
+          },
+        }
+      : {}),
+    ...(device
+      ? {
+          devices: {
+            ...(device.targetedCategories?.length ? { targeted: ids(device.targetedCategories) } : {}),
+            ...(device.excludedCategories?.length ? { excluded: ids(device.excludedCategories) } : {}),
+          },
+        }
+      : {}),
+    ...(requestPlatformTargeting?.requestPlatforms?.length ? { platforms: requestPlatformTargeting.requestPlatforms } : {}),
+    ...summarizeTargeting({ ...rest, ...(Object.keys(otherTechnology).length ? { technologyTargeting: otherTechnology } : {}) }),
+  };
+}
+
+type Named = { name?: string; adTagName?: string; displayName?: string };
+
+/** id → name for a set of ids, 50 to a request. A failed lookup leaves ids, it never fails the tool. */
+async function namesOf(networkCode: string, collection: string, wanted: Set<string>): Promise<Map<string, string>> {
+  const all = [...wanted];
+  const chunks = Array.from({ length: Math.ceil(all.length / 50) }, (_, i) => all.filter((_, j) => Math.floor(j / 50) === i));
+  const pages = await Promise.all(
+    chunks.map((chunk) =>
+      restGet(`networks/${networkCode}/${collection}`, networkCode, {
+        filter: or(...chunk.map((id) => cond("name", "=", `networks/${networkCode}/${collection}/${id}`))),
+        pageSize: 50,
+      }).catch(() => ({})),
+    ),
+  );
+  return new Map(
+    pages
+      .flatMap((p) => (p as Record<string, Named[]>)[collection] ?? [])
+      .map((n) => [idFromResourceName(n.name)!, n.adTagName || n.displayName || idFromResourceName(n.name)!]),
+  );
+}
+
+async function nameTargeting(rows: Array<Record<string, unknown>>, networkCode: string): Promise<void> {
+  const targetings = rows.map((r) => r.otherTargeting as ReadableTargeting | undefined).filter((t) => t !== undefined);
+  const conditions = targetings.flatMap((t) => t.keyValues?.anyOf ?? []).flatMap((c) => c.allOf);
+  const devices = targetings.flatMap((t) => (t.devices ? [t.devices] : []));
+  const [keys, values, categories] = await Promise.all([
+    namesOf(networkCode, "customTargetingKeys", new Set(conditions.flatMap((c) => (c.key ? [c.key] : [])))),
+    namesOf(networkCode, "customTargetingValues", new Set(conditions.flatMap((c) => c.values))),
+    namesOf(networkCode, "deviceCategories", new Set(devices.flatMap((d) => [...(d.targeted ?? []), ...(d.excluded ?? [])]))),
+  ]);
+  for (const c of conditions) {
+    c.key = keys.get(c.key ?? "") ?? c.key;
+    c.values = c.values.map((v) => values.get(v) ?? v);
+  }
+  for (const d of devices) {
+    if (d.targeted) d.targeted = d.targeted.map((v) => categories.get(v) ?? v);
+    if (d.excluded) d.excluded = d.excluded.map((v) => categories.get(v) ?? v);
+  }
+}
 
 export function shapePricingRule(raw: RawPricingRule, fullInventory = false): Record<string, unknown> {
   const inv = raw.targeting?.inventoryTargeting;
@@ -142,8 +251,7 @@ export function shapePricingRule(raw: RawPricingRule, fullInventory = false): Re
           };
         })()
       : "no inventory targeting (whole network)",
-    // other dimensions as counts — enough to see what narrows the rule without dumping the tree
-    ...(Object.keys(otherTargeting).length ? { otherTargeting: summarizeTargeting(otherTargeting) } : {}),
+    ...(Object.keys(otherTargeting).length ? { otherTargeting: readableTargeting(otherTargeting, fullInventory) } : {}),
   };
 }
 
@@ -155,7 +263,8 @@ export const pricingRulesTool = defineRestListTool<RawPricingRule, Record<string
     "applies to (sizes, demand channels — Google demand, Authorized Buyers, Open Bidding, SDK and header-bidding bidders, remnant " +
     "line items — exchange advertisers/brands, ad categories, format/skippability/duration); and the inventory the rule targets " +
     "(targeted/excluded ad unit ids with descendant flag — the first 10 per rule plus the total; full_inventory=true for all — and " +
-    "placement ids) with other targeting dimensions as counts. " +
+    "placement ids); key-value targeting by name (keyValues.anyOf = alternatives, allOf = conditions that must all hold; the first " +
+    `${VALUE_SAMPLE} values per condition, all with full_inventory) and device categories by name, other dimensions as counts. ` +
     "Default: ACTIVE rules only. OUTPUT: rule rows. WHEN TO USE: 'what is the floor on X', floor audits, 'which rule applies to " +
     "this size/buyer'. Resolve ad unit ids with gam_get_ad_unit; floors on individual private-auction deals (and whether a deal is " +
     "exempt from these rules) live on gam_private_auctions.",
@@ -166,7 +275,7 @@ export const pricingRulesTool = defineRestListTool<RawPricingRule, Record<string
     full_inventory: z
       .boolean()
       .optional()
-      .describe(`List EVERY targeted/excluded ad unit id (default: first ${AD_UNIT_SAMPLE} per rule + the total).`),
+      .describe(`List EVERY targeted/excluded ad unit id and key-value (default: first ${AD_UNIT_SAMPLE} ad units and ${VALUE_SAMPLE} values + the totals).`),
   },
   filter: ({ args }) => {
     const status = (args.status as string | undefined) ?? "ACTIVE";
@@ -177,4 +286,8 @@ export const pricingRulesTool = defineRestListTool<RawPricingRule, Record<string
     ...(args.status ? {} : { defaults_applied: ["status not given → ACTIVE rules only (pass status=ANY to include inactive/archived)"] }),
   }),
   row: (raw, { args }) => shapePricingRule(raw, args.full_inventory === true),
+  enrich: async (rows, { networkCode }) => {
+    await nameTargeting(rows, networkCode);
+    return rows;
+  },
 });

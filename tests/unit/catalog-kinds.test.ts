@@ -146,7 +146,7 @@ describe("gam_pricing_rules", () => {
             pricingSubrules: [{ id: "1", cpmThresholdType: "FLOOR", cpmThreshold: { currencyCode: "EUR", units: "8", nanos: 500000000 }, candidateSelector: { sizeSelector: { targeted: true }, demandSelector: { remnantLineItemsSelected: false } } }],
             targeting: {
               inventoryTargeting: { targetedAdUnits: [{ adUnit: "networks/1111/adUnits/42", includeDescendants: true }] },
-              customTargeting: { customTargetingClauses: [{}] },
+              requestPlatformTargeting: { requestPlatforms: ["BROWSER"] },
             },
           },
         ],
@@ -158,7 +158,7 @@ describe("gam_pricing_rules", () => {
     const row = (r.items as Array<Record<string, unknown>>)[0]!;
     expect(row.subrules).toEqual([{ id: "1", type: "FLOOR", cpm: { amount: 8.5, currency: "EUR" }, appliesTo: "all candidates" }]);
     expect(row.inventory).toEqual({ targetedAdUnits: [{ id: "42", descendants: true }], excludedAdUnits: [], targetedPlacementIds: [] });
-    expect(row.otherTargeting).toEqual({ customTargeting: { customTargetingClauses: 1 } });
+    expect(row.otherTargeting).toEqual({ platforms: ["BROWSER"] });
   });
 
   it("caps a rule's ad unit list at 10 with the true total; full_inventory lists all", async () => {
