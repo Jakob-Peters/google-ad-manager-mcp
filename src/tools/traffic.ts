@@ -13,7 +13,7 @@ import { defineTool } from "./registry.js";
 
 const customTargetingSchema = z
   .array(
-    z.object({
+    z.strictObject({
       key_id: z.number().int().positive().describe("Custom targeting key id (gam_targeting_keys)."),
       value_ids: z.array(z.number().int().positive()).min(1),
       operator: z.enum(["IS", "IS_NOT"]).optional(),

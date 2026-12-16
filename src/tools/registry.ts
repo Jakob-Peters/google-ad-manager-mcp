@@ -80,7 +80,7 @@ export function registerTools(server: McpServer, tools: Array<GamTool<ZodRawShap
       {
         description: tool.description,
         // strict: a misspelled `where` must fail, not return unfiltered network-wide data
-        inputSchema: z.object(tool.inputSchema).strict(),
+        inputSchema: z.strictObject(tool.inputSchema),
         annotations: annotationsFor(tool),
         _meta: metaFor(tool),
       },

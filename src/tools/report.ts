@@ -104,7 +104,7 @@ export const runReportTool = defineTool({
     end_date: z.string().optional().describe("Fixed range end, YYYY-MM-DD, inclusive."),
     where: z
       .array(
-        z.object({
+        z.strictObject({
           dimension: z.string().describe("Exact Dimension enum name."),
           operation: z.enum(DIMENSION_OPERATIONS).optional().describe("Default IN."),
           values: z.array(z.union([z.string(), z.number()])).min(1).describe("Values to match. CONTAINS/MATCHES take exactly one."),
@@ -115,7 +115,7 @@ export const runReportTool = defineTool({
       .describe("Dimension filters — which rows exist. ANDed unless match_any."),
     having: z
       .array(
-        z.object({
+        z.strictObject({
           metric: z.string().describe("Exact Metric enum name."),
           operation: z.enum(METRIC_OPERATIONS).optional().describe("Default GREATER_THAN. BETWEEN takes two values (low, high)."),
           values: z.array(z.number()).min(1).describe("Threshold(s). Money in currency units, rates as fractions (0.5 = 50%)."),
@@ -126,7 +126,7 @@ export const runReportTool = defineTool({
       .describe("Metric filters — which rows are interesting. Always ANDed with each other and with the `where` result, also when match_any is set."),
     sort: z
       .array(
-        z.object({
+        z.strictObject({
           field: z.string().describe("A dimension or metric that is in this report."),
           descending: z.boolean().optional().describe("Default true (largest first)."),
         }),

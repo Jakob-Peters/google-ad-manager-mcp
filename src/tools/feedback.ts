@@ -41,7 +41,7 @@ export const submitFeedbackTool = defineTool({
       .min(10)
       // a ceiling without the actual length makes trimming blind guesswork —
       // it took four round trips to satisfy this limit once
-      .refine((v) => v.length <= 4000, (v) => ({ message: `message must be at most 4000 characters (received ${v.length})` }))
+      .refine((v) => v.length <= 4000, { error: (issue) => `message must be at most 4000 characters (received ${(issue.input as string).length})` })
       .describe(
         "What went wrong or was missing, what you expected instead, and the tool calls that show it. " +
           "No personal data — describe the issue, not the person.",

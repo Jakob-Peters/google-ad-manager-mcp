@@ -179,7 +179,7 @@ export const pqlQueryTool = defineTool({
       .optional()
       .describe("WHERE clause without the keyword; NO quoted literals — reference binds like `status = :s`."),
     values: z
-      .record(z.union([z.string(), z.number(), z.boolean()]))
+      .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
       .optional()
       .describe("Bind variables referenced in `where` (LIKE patterns include % here, e.g. '%key=123%')."),
     order_by: z.string().optional().describe("e.g. 'Id ASC'."),

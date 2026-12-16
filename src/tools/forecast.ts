@@ -33,7 +33,7 @@ const sizeSchema = z
 
 const customTargetingSchema = z
   .array(
-    z.object({
+    z.strictObject({
       key_id: z.number().int().positive().describe("Custom targeting key id (from gam_targeting_keys)."),
       value_ids: z.array(z.number().int().positive()).min(1).describe("Value ids under that key (from gam_targeting_values)."),
       operator: z.enum(["IS", "IS_NOT"]).optional().describe("Default IS."),
@@ -82,7 +82,7 @@ export const forecastAvailabilityTool = defineTool({
     audience_segment_ids: z.array(z.string()).optional().describe("Audience segment ids (gam_audience_segments; third-party ones may end in ~direct or ~global)."),
     device_categories: z.array(z.enum(["DESKTOP", "SMARTPHONE", "MOBILE", "TABLET", "FEATURE_PHONE", "CONNECTED_TV"])).optional().describe("Device categories to target. MOBILE is an alias for SMARTPHONE (tablets are TABLET). Forecasts with this set run over SOAP, because REST ignores device targeting."),
     frequency_cap: z
-      .object({
+      .strictObject({
         max_impressions: z.number().int().positive(),
         time_unit: z.enum(["HOUR", "DAY", "WEEK", "MONTH", "LIFETIME"]),
         num_time_units: z.number().int().positive().optional(),

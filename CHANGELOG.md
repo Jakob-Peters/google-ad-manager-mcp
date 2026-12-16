@@ -2,6 +2,15 @@
 
 Changes to the tools, their inputs and outputs, and their behaviour.
 
+## 1.2.1 — unreleased
+
+### Changed
+- An unknown field inside a nested input (a `where`, `having` or `sort` entry, a key-value criterion, a frequency cap) is refused by name. It was dropped silently, so a misspelled `operator` fell back to the default.
+- Validation messages are worded differently (zod 4).
+
+### Security
+- `zod` 4.6.7 fixes a memory exhaustion advisory. `vitest` 5 clears the advisories in the development tools; `npm audit` reports none.
+
 ## 1.2.0 — 2026-12-16
 
 ### Added
