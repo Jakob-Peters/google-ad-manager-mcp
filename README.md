@@ -4,7 +4,7 @@
 
 <br>
 
-**An MCP server that gives Claude (or any MCP client) read access to a Google Ad Manager network.**
+**An MCP server that gives Claude (or any MCP client) read & write access to a Google Ad Manager network.**
 
 [![Version](https://img.shields.io/badge/version-1.1.0-4f8cff?style=flat-square)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-34c38f?style=flat-square)](LICENSE)
