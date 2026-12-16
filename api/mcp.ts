@@ -28,7 +28,7 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
 
   const auth = await authenticate(req);
   if (!auth.ok) {
-    sendAuthChallenge(res, auth, canonicalHost(req), "/mcp");
+    sendAuthChallenge(res, auth, canonicalHost(req));
     return;
   }
 

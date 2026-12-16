@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { jwtVerify, type JWTPayload } from "jose";
+import { jwtVerify } from "jose";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 /**
@@ -22,19 +22,8 @@ function sameSecret(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-export interface AuthResult {
-  ok: boolean;
-  userId?: string;
-  email?: string;
-  status?: number;
-  error?: string;
-  errorDescription?: string;
-}
-
-interface GamJwtPayload extends JWTPayload {
-  sub: string;
-  email?: string;
-}
+type AuthFailure = { ok: false; status: number; error: string; errorDescription: string };
+export type AuthResult = { ok: true } | AuthFailure;
 
 function bearer(req: IncomingMessage): string | undefined {
   const header = req.headers.authorization;
@@ -61,11 +50,11 @@ export async function authenticate(req: IncomingMessage): Promise<AuthResult> {
   if (!secret) return { ok: false, status: 401, error: "invalid_token", errorDescription: "Invalid bearer token." };
 
   try {
-    const { payload } = await jwtVerify<GamJwtPayload>(token, new TextEncoder().encode(secret), {
+    await jwtVerify(token, new TextEncoder().encode(secret), {
       issuer: ISSUER,
       audience: AUDIENCE,
     });
-    return { ok: true, userId: payload.sub, email: payload.email };
+    return { ok: true };
   } catch (error) {
     const message = error instanceof Error ? error.message : "verification failed";
     return { ok: false, status: 401, error: "invalid_token", errorDescription: message };
@@ -76,22 +65,21 @@ export async function authenticate(req: IncomingMessage): Promise<AuthResult> {
  * RFC 6750 challenge. `resource_metadata` points the client at THIS endpoint's
  * RFC 9728 document so it can discover where to authorize.
  */
-export function sendAuthChallenge(res: ServerResponse, auth: AuthResult, host: string, resourcePath: string): void {
-  const metadataUrl = `https://${host}/.well-known/oauth-protected-resource${resourcePath === "/mcp" ? "" : resourcePath}`;
-  const status = auth.status ?? 401;
-  if (status === 401) {
+export function sendAuthChallenge(res: ServerResponse, auth: AuthFailure, host: string): void {
+  const metadataUrl = `https://${host}/.well-known/oauth-protected-resource`;
+  if (auth.status === 401) {
     res.setHeader(
       "WWW-Authenticate",
-      `Bearer realm="google-ad-manager-mcp", error="${auth.error ?? "invalid_token"}", ` +
-        `error_description="${(auth.errorDescription ?? "").replace(/"/g, "'")}", ` +
+      `Bearer realm="google-ad-manager-mcp", error="${auth.error}", ` +
+        `error_description="${auth.errorDescription.replace(/"/g, "'")}", ` +
         `resource_metadata="${metadataUrl}"`,
     );
   }
-  res.statusCode = status;
+  res.statusCode = auth.status;
   res.setHeader("Content-Type", "application/json");
   res.end(
     JSON.stringify({
-      error: auth.error ?? "invalid_token",
+      error: auth.error,
       error_description: auth.errorDescription,
       resource_metadata: metadataUrl,
     }),

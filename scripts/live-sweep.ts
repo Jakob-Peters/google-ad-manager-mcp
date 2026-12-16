@@ -41,7 +41,7 @@ await resolve("lineItem", async () => {
   ids.order = first(r).orderId;
   return first(r).id;
 });
-await resolve("adUnit", async () => first(await call("gam_ad_unit_tree", { depth: 1, limit: 1 })).id ?? (await call("gam_network_info", {})).network?.effectiveRootAdUnitId);
+await resolve("adUnit", async () => first(await call("gam_ad_unit_tree", { limit: 1 })).id ?? (await call("gam_network_info", {})).network?.effectiveRootAdUnitId);
 await resolve("key", async () => first(await call("gam_targeting_keys", { limit: 1 })).id);
 await resolve("proposal", async () => first(await call("gam_find_proposals", { limit: 1 })).id);
 await resolve("company", async () => first(await call("gam_companies", { limit: 1 })).id);
@@ -92,7 +92,7 @@ const cases: Case[] = [
   ["gam_find_creatives", { limit: 2 }],
   ["gam_creative_templates", { limit: 2 }],
   ...["native_styles", "wrappers", "sets"].map((kind): Case => ["gam_creative_config", { kind, limit: 2 }]),
-  ["gam_ad_unit_tree", { depth: 1, limit: 3 }],
+  ["gam_ad_unit_tree", { limit: 3 }],
   ["gam_get_ad_unit", { ad_unit_id: ids.adUnit }],
   ["gam_ad_unit_sizes", { limit: 3 }],
   ["gam_find_placements", { limit: 2 }],
