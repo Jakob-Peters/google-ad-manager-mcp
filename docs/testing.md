@@ -1,12 +1,30 @@
-# How the write tools were tested
+# How this is tested
 
-The write tools change a live ad server, so they were tested end to end before release: by unit tests, against a real Google Ad Manager test network, and by AI agents working through real and deliberately broken insertion orders with the skills in this repo. This page records what was run and what it found. The eval workspaces (prompts, transcripts, write logs) are kept outside the repo because they hold real campaign data.
+What was run for each release, and what was not. Details per release follow below.
 
-## Totals (to 2026-12-15)
+| | 1.0.0 | 1.1.0 | 1.2.0 |
+|---|---|---|---|
+| Unit tests (`npm test`) | 459 passed | 469 passed | 479 passed |
+| Every read tool against a live network (`npm run sweep`) | no record | no record | 90 calls, 54 of 55 tools, no unexpected failure; the ad review center was denied by the account's role, the feedback tool is skipped on purpose |
+| Live REST canary (`GAM_INTEGRATION=1 npm run test:integration`) | no record | no record | passed, after the release |
+| Writes on a test network | 685 applied and read back | 6 settings combinations, 64 checks | 131 real insertion orders booked; one more booked, read back and undone through the connector |
+| Over MCP (stdio client) | no record | 30 checks | writes on and off, production refused, declined dialog sends nothing |
+| Claude Code's own connector | no record | dialog on and off | changed tools, booking and undo |
+| Remote HTTP sign-in | no record | no record | missing, malformed, wrongly signed, expired, wrong audience and wrong issuer tokens refused; no write tools exposed |
+| Security review and `npm audit` | no record | no record | review: no findings; audit: `zod` (high) and `vitest` (dev only) open, both need a major upgrade |
+| Skills on realistic questions | 172 stress test runs, 16 eval runs | no record | run by 4 agents; `gam-write-change` checked against the code only, the pricing review covered part of the auctions |
+
+**Not covered in 1.2.0:** the skills were not run again after their last wording fixes, the eval cases in `skills/*/evals` were not run as a suite, and the write suites marked "not verified" in [write-tools.md](write-tools.md) remain so. Live checks ran on one production and one test network, so other setups are less tested.
+
+## 1.0.0: the write tools
+
+The write tools change a live ad server, so they were tested end to end before release: by unit tests, against a real Google Ad Manager test network, and by AI agents working through real and deliberately broken insertion orders with the skills in this repo. This section records what was run and what it found. The eval workspaces (prompts, transcripts, write logs) are kept outside the repo because they hold real campaign data.
+
+### Totals
 
 | | |
 |---|---|
-| Unit tests | 469, all passing (`npm test`); 479 in 1.2.0 |
+| Unit tests | 459, all passing (`npm test`) |
 | Agent runs, IO stress test | 172 (three rounds: 79 + 79 + 14) |
 | Agent runs, skill evals (with and without the skills) | 16 |
 | Grading checks | 1,267, of which 1,230 passed |
@@ -21,7 +39,7 @@ The write tools change a live ad server, so they were tested end to end before r
 
 Every count comes from the write logs and grading files of the runs. Writes went to a test network only; the production sandbox (name prefix, one advertiser, one ad unit) was verified separately, with each action approved in advance.
 
-## The IO stress test
+### The IO stress test
 
 **Scenarios.** 79 IOs: 31 taken from a publisher network's real booking queue (dates moved into the future), and 48 variants built to break things:
 

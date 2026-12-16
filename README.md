@@ -195,7 +195,7 @@ So this server is a hybrid. REST is used wherever it covers the job, pinned to a
 Google has [deprecated SOAP](https://developers.google.com/ad-manager/api/soap/deprecation): API clients new to it are blocked from 1 February 2027, and it shuts down on 1 March 2028. Until the items above move to REST, a setup that cannot use SOAP has everything except those.
 
 > [!IMPORTANT]
-> **The goal is REST-only.** As Google moves each remaining service to REST, the matching tool moves over and its SOAP code is deleted. A canary test (`npm run test:integration`) starts failing the day REST honours device categories, which is the signal to drop that fallback too.
+> **The goal is REST-only.** As Google moves each remaining service to REST, the matching tool moves over and its SOAP code is deleted. A canary test (`GAM_INTEGRATION=1 npm run test:integration`) starts failing the day REST honours device categories, which is the signal to drop that fallback too.
 
 ## Tools
 
