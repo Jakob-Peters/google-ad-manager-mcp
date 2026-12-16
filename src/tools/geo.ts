@@ -73,7 +73,7 @@ export const geoLookupTool = defineTool({
           ...page(items.slice(0, limit), { limit, total: wanted && !partial.exhausted ? undefined : wanted ? items.length : partial.totalSize, hasMore: items.length > limit || !partial.exhausted }),
         });
       } catch (error) {
-        results.push({ search: term, items: [], offset: 0, truncated: false, note: `geo lookup failed (${error instanceof Error ? error.message : "error"})` });
+        results.push({ search: term, items: [], truncated: false, note: `geo lookup failed (${error instanceof Error ? error.message : "error"})` });
       }
     }
     return { results };

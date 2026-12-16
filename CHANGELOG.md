@@ -2,7 +2,7 @@
 
 Changes to the tools, their inputs and outputs, and their behaviour.
 
-## Unreleased
+## 1.2.0 — unreleased
 
 ### Added
 - **Reports can be sorted** (`gam_run_report` `sort`, applied by GAM), and every report is read in full (up to 100,000 rows) whatever `max_rows` is: `totals`, `having` and `flagged_only` cover the whole report, and an unsorted cut says it is not a ranking.
@@ -25,6 +25,8 @@ Changes to the tools, their inputs and outputs, and their behaviour.
 - `gam_geo_lookup` puts exact names first ("Essen" started with Hessen) and finds names written with accents (São Paulo, Zürich, Næstved).
 - The 7-day delivery series was missing on lifetime-goal line items: GAM leaves it out, so `gam_check_pacing` and `gam_diagnose_line_item` now take it from a report.
 - `gam_forecast_availability` with `line_item_type: SPONSORSHIP` always failed: it sent a lifetime volume where GAM takes a daily percentage.
+- Lists that continue with `page_token` no longer return `offset` and `nextOffset`, which those tools do not accept.
+- An order without an external id no longer shows `externalOrderId: 0`.
 - The last page of a list read with `page_token` no longer says `truncated`.
 - A parameter a tool does not know is refused. It was dropped silently, so a report with a misspelled `where` returned unfiltered numbers.
 - The hint on an incompatible report names the usual cause (ad requests or fill with an advertiser, order or line item field) instead of an option the tool does not have.

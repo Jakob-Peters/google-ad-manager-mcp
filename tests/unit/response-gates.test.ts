@@ -77,9 +77,11 @@ describe("G1 — a filtered list never reports a server total", () => {
   });
 
   it("page() DOES offer a cursor when the total genuinely exceeds the page", () => {
-    const p = page([1, 2], { limit: 50, total: 9 });
+    const p = page([1, 2], { limit: 50, offset: 0, total: 9 });
     expect(p.truncated).toBe(true);
     expect(p.nextOffset).toBe(2);
+    // a tool that takes no offset (page_token lists) says truncated, without a cursor it would refuse
+    expect(page([1, 2], { limit: 50, total: 9 })).toEqual({ items: [1, 2], total: 9, truncated: true });
   });
 });
 

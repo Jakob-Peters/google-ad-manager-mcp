@@ -72,7 +72,7 @@ function shapeOrder(o: RestOrder) {
       clicksDelivered: o.totalClicksDelivered,
       viewableImpressionsDelivered: o.totalViewableImpressionsDelivered,
     }).block,
-    externalOrderId: o.externalOrderId,
+    externalOrderId: Number(o.externalOrderId) ? o.externalOrderId : undefined, // GAM sends 0 for none
     poNumber: o.poNumber,
   };
 }

@@ -60,7 +60,7 @@ export function isoFromSoapDateTime(dt: SoapDateTime | undefined): string | unde
 export interface Page<T> {
   items: T[];
   total?: number;
-  offset: number;
+  offset?: number;
   nextOffset?: number;
   truncated: boolean;
   note?: string;
@@ -75,17 +75,15 @@ export function page<T>(
   const sliced = truncated ? items.slice(0, opts.limit) : items;
   // hasMore: callers that page upstream (REST pageToken) pass exhaustion state
   // explicitly — items.length == limit alone cannot prove completeness.
-  const nextOffset =
+  const more =
     // an explicit false wins over total: on the last page_token page, offset is 0 and the count alone looks short
-    truncated || (opts.hasMore ?? (opts.total !== undefined && offset + sliced.length < opts.total))
-      ? offset + sliced.length
-      : undefined;
+    truncated || (opts.hasMore ?? (opts.total !== undefined && offset + sliced.length < opts.total));
   return {
     items: sliced,
     total: opts.total,
-    offset,
-    nextOffset,
-    truncated: truncated || nextOffset !== undefined,
+    // only tools that take an offset return one: a page_token list must not offer a cursor it refuses
+    ...(opts.offset !== undefined ? { offset, nextOffset: more ? offset + sliced.length : undefined } : {}),
+    truncated: more,
     ...(opts.note ? { note: opts.note } : {}),
   };
 }

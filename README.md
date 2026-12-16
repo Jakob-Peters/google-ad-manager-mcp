@@ -6,7 +6,7 @@
 
 **An open-source MCP server that gives Claude (or any MCP client) access to a Google Ad Manager network: reads, and opt-in writes you confirm.**
 
-[![Version](https://img.shields.io/badge/version-1.1.0-4f8cff?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.2.0-4f8cff?style=flat-square)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-34c38f?style=flat-square)](LICENSE)
 [![Mode](https://img.shields.io/badge/mode-read%20%2B%20opt--in%20write-0b1220?style=flat-square)](#safety)
 [![Tools](https://img.shields.io/badge/tools-55%20read%20%2B%205%20write-4f8cff?style=flat-square)](#tools)
@@ -31,6 +31,10 @@ https://github.com/user-attachments/assets/f40376e3-e728-44a3-88ce-36e22bf7286e
 <sub>The advertisers and numbers in the video are made up.</sub>
 
 Reports, forecasts, pacing, delivery diagnosis, inventory, targeting, creatives, deals and change history, in plain language. **55 read-only tools**: none of them creates, changes or deletes anything in your network. **5 write tools**, off unless you switch them on, make changes the safe way: you see and confirm every one.
+
+## What's new in v1.2.0
+
+Tested on a live network and against real insertion orders. Reports can be sorted and are read in full, line items show every delivery setting and their sizes, sponsorships can be forecast by share of voice, places are looked up live worldwide, and a misspelled parameter is refused instead of ignored. The booking skill handles split budgets, house sizes and video. **Some output fields moved or were renamed**: see the [changelog](CHANGELOG.md).
 
 ## What's new in v1.1.0
 
