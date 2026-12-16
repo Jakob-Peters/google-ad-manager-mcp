@@ -2,7 +2,7 @@
 
 Changes to the tools, their inputs and outputs, and their behaviour.
 
-## 1.2.0 — unreleased
+## 1.2.0 — 2026-12-16
 
 ### Added
 - **Reports can be sorted** (`gam_run_report` `sort`, applied by GAM), and every report is read in full (up to 100,000 rows) whatever `max_rows` is: `totals`, `having` and `flagged_only` cover the whole report, and an unsorted cut says it is not a ranking.
