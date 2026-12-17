@@ -37,8 +37,7 @@ Planned: a list of networks in one instance, for anyone who runs several GAM acc
 
 ## Also planned
 
-- **REST only.** Google shuts SOAP down on 1 March 2028; Change history and team memberships move first, since REST has them; PQL, ads.txt diagnostics and device-category forecasts follow when REST offers them.
+- **REST only.** Google shuts SOAP down on 1 March 2028. PQL, ads.txt diagnostics and device-category forecasts move when REST offers them.
 - A rejected report names the exact fields that clash.
-- `gam-setup` learns house rules for bookings (sizes, names, defaults) from recent line items.
 - Shorter answers from `gam_private_auctions`.
 - Verify the write suites that are built but off by default (deals, users, audiences, video and more).

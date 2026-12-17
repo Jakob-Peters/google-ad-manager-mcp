@@ -16,7 +16,7 @@ import { PROMPTS } from "./prompts.js";
  */
 
 export const SERVER_NAME = "google-ad-manager-mcp";
-export const SERVER_VERSION = "1.3.0";
+export const SERVER_VERSION = "1.4.0";
 
 function catalogResource(file: string): string {
   return readFileSync(join(CATALOG_DIR, file), "utf-8");

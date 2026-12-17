@@ -180,8 +180,12 @@ function entityKeyInBody(entity: EntityDef): string {
   return entity.collection.replace(/s$/, "");
 }
 
+/** "<id>" or "<parent id>/<id>". Nothing else: the id is printed in the confirmation, where a line break could fake a diff. */
+export const ID = /^[\w-]+(\/[\w-]+)?$/;
+
 /** A–D: read, snapshot, draft, diff. Nothing is sent to GAM except reads. */
 export async function plan(input: PlanInput): Promise<Plan> {
+  if (input.id !== undefined && !(typeof input.id === "string" && ID.test(input.id))) throw new Error(`Not an id: ${JSON.stringify(input.id)}.`);
   assertWritableNetwork(input.networkCode);
   assertSameNetwork(input.fields, input.networkCode);
   const entity = entityFor(input.entity, enabledSuites());
@@ -332,6 +336,8 @@ export async function plan(input: PlanInput): Promise<Plan> {
     if (twins.length) findings.warnings.push(`Possible copy of an existing creative of this advertiser (same size, same name or click-through): ${twins.slice(0, 3).map((c) => `${c.name} (${JSON.stringify(c.displayName ?? "")})`).join(", ")}. Reuse it unless this is a new file.`);
   }
   if (findings.problems.length) throw new Error(`Cannot ${input.operation} ${entity.label}: ${findings.problems.join("; ")}.`);
+  // options are no field of the object, so the diff cannot show them (allowOverbook)
+  if (input.options && Object.keys(input.options).length) findings.warnings.push(`Sent with options: ${JSON.stringify(input.options)}.`);
   // a delete has no field changes to show: say what goes, and what goes with it
   if (input.operation === "delete" && before) {
     findings.warnings.push(`${resourceName} (${JSON.stringify(before.displayName ?? "")}) will be DELETED for good; it cannot be restored (its last state stays in the write log).`);
@@ -370,7 +376,7 @@ export function summarize(p: Plan): string {
   const head = `${p.operation.toUpperCase()} ${p.entity} ${p.resourceName ?? "(new)"} on network ${p.networkCode}`;
   const lines = p.diff.map((c) => `  ${c.field}: ${JSON.stringify(c.before) ?? "—"} → ${JSON.stringify(c.after)}`);
   const warn = (p.warnings ?? []).map((w) => `  ⚠ ${w.replace(/\s*\n\s*/g, " ")}`);
-  return [head, ...(lines.length ? lines : ["  (no field changes)"]), ...(warn.length ? ["WARNINGS:", ...warn] : []), `${p.calls.length} API call(s). Plan ${p.id}.`].join("\n");
+  return [head, ...(lines.length ? lines : ["  (no field changes)"]), ...(warn.length ? ["WARNINGS:", ...warn] : []), `${p.calls.length} API call(s). Plan ${p.id}.`, ...(p.entity === "order" && p.operation === "approve" ? ["An approval cannot be undone."] : [])].join("\n");
 }
 
 /** E–G: confirm, drift check, send, verify, log. */
@@ -647,8 +653,7 @@ export async function planRevert(changeId: string): Promise<Plan> {
     const fields = Object.fromEntries(c.diff.map((d) => [d.field, d.before ?? null]));
     return undo("update", await withoutStaleIds(fields, c), true);
   }
-  const inv = entity.actions[op]?.inverse;
-  const inverse = typeof inv === "function" ? inv(c.before ?? {}) : inv;
+  const inverse = entity.actions[op]?.inverse;
   if (!inverse) {
     // no action undoes it (enable_target_cpm): set back the writable fields it changed
     const writable = new Set(comparableFields(entity));

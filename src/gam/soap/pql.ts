@@ -2,9 +2,8 @@ import { soapCall, child, children, first, text, soapDateTimeNode } from "./clie
 import { statementXml, type StatementSpec } from "./statement.js";
 
 /**
- * PublisherQueryLanguageService.select — shared engine for A2 gam_pql_query
- * and J2 gam_change_history. Parses the ResultSet's Value union (xsi:type)
- * into plain JSON.
+ * PublisherQueryLanguageService.select for gam_pql_query. Parses the
+ * ResultSet's Value union (xsi:type) into plain JSON.
  */
 
 export type PqlScalar = string | number | boolean | null;

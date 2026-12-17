@@ -1,47 +1,15 @@
 import { z } from "zod";
 import { resolveNetwork } from "../config.js";
-import { networkMeta } from "../gam/network-meta.js";
-import { pqlSelect, type PqlValue } from "../gam/soap/pql.js";
-import { MAX_PAGE_SIZE, type BindValue } from "../gam/soap/statement.js";
+import { pqlSelect } from "../gam/soap/pql.js";
+import { MAX_PAGE_SIZE } from "../gam/soap/statement.js";
 import { nearestNames } from "../gam/report-vocabulary.js";
-import { idFromResourceName, restListAll } from "../gam/rest/client.js";
-import { inList } from "../gam/rest/filter.js";
-import { fetchUsersByIds } from "./people.js";
 import { defineTool, networkCodeInput } from "./registry.js";
 
 /**
  * A2 gam_pql_query — raw PQL SELECT (SOAP PublisherQueryLanguageService).
- * J2 gam_change_history — the Change_History table with its special rules
- * (both ChangeDateTime bounds required, no OFFSET, page by Id < :id).
  */
 
 const IDENT = /^[A-Za-z][A-Za-z0-9_]*$/;
-
-// WSDL v202605 ChangeHistoryEntityType (UNKNOWN omitted — not queryable)
-const CHANGE_ENTITY_TYPES = [
-  "BASE_RATE",
-  "COMPANY",
-  "CONTACT",
-  "CREATIVE",
-  "CREATIVE_SET",
-  "CUSTOM_FIELD",
-  "CUSTOM_KEY",
-  "CUSTOM_VALUE",
-  "PLACEMENT",
-  "AD_UNIT",
-  "LABEL",
-  "LINE_ITEM",
-  "NETWORK",
-  "ORDER",
-  "PROPOSAL",
-  "PROPOSAL_LINK",
-  "PROPOSAL_LINE_ITEM",
-  "PACKAGE",
-  "ROLE",
-  "TEAM",
-  "USER",
-] as const;
-
 
 /**
  * The valid PQL columns for a table.
@@ -85,7 +53,7 @@ async function describeTableColumns(networkCode: string, table: string): Promise
 /**
  * Columns this server has itself executed successfully against a table, used
  * when GAM refuses to disclose the list. VERIFIED, not documented — every one
- * appears in a query this codebase actually runs. Deliberately partial: a
+ * has been run by this codebase, now or in an earlier version. Deliberately partial: a
  * short honest list beats a long guessed one.
  */
 const VERIFIED_PQL_COLUMNS: Record<string, string[]> = {
@@ -158,7 +126,7 @@ export const pqlQueryTool = defineTool({
     "(SELECT Id, Name, Targeting FROM Line_Item WHERE OrderId = :o, then inspect the returned Targeting JSON for the key id; Line_Item has no CustomTargeting column); struct columns like Targeting " +
     "return as JSON. LIMITS: DateTime columns can't be filtered here (binds are text/number/boolean only); " +
     "for paging beyond one page pass order_by — PQL row order is unstable without it. " +
-    "NOT for Change_History — use gam_change_history (it handles that table's special pagination rules).",
+    "NOT for Change_History — use gam_change_history (the same log over REST, with paging and names).",
   inputSchema: {
     table: z.string().regex(IDENT).describe("PQL table, e.g. Line_Item, Ad_Unit, Placement."),
     columns: z
@@ -284,207 +252,6 @@ export const pqlQueryTool = defineTool({
           }
         : {}),
       rows: visible,
-    };
-  },
-});
-
-interface ChangeRow {
-  id?: string;
-  changeTime?: string;
-  entityType?: string;
-  entityId?: string;
-  entityName?: string;
-  operation?: string;
-  userId?: string;
-  userName?: string;
-}
-
-function scalarText(value: PqlValue | undefined): string | undefined {
-  if (value === null || value === undefined || Array.isArray(value)) return undefined;
-  return String(value);
-}
-
-// int64 ids stay digit strings end-to-end — Number() would corrupt ids beyond 2^53
-const DIGITS = /^-?\d+$/;
-
-export async function resolveUserNames(networkCode: string, userIds: string[]): Promise<Map<string, string>> {
-  const names = new Map<string, string>();
-  for (const u of await fetchUsersByIds(networkCode, userIds.filter((id) => DIGITS.test(id)))) {
-    const id = idFromResourceName(u.name);
-    if (id && u.displayName) names.set(id, u.displayName);
-  }
-  return names;
-}
-
-// entity types whose names resolve via a PQL table with Id + Name columns.
-// PQL has no Placement table, so placements resolve over REST instead.
-const ENTITY_NAME_TABLES: Record<string, string> = {
-  LINE_ITEM: "Line_Item",
-  AD_UNIT: "Ad_Unit",
-  PLACEMENT: "",
-};
-const MAX_REST_NAME_LOOKUPS = 50;
-
-async function resolveEntityNames(
-  networkCode: string,
-  byType: Map<string, Set<string>>,
-): Promise<Map<string, string>> {
-  const names = new Map<string, string>(); // "TYPE:id" → name
-  for (const [entityType, idSet] of byType) {
-    const table = ENTITY_NAME_TABLES[entityType];
-    const ids = [...idSet].filter((id) => DIGITS.test(id));
-    if (ids.length === 0) continue;
-    if (entityType === "PLACEMENT") {
-      const wanted = ids.slice(0, MAX_REST_NAME_LOOKUPS);
-      const { items } = await restListAll<{ name?: string; displayName?: string }>(`networks/${networkCode}/placements`, networkCode, "placements", {
-        filter: inList("name", wanted.map((id) => `networks/${networkCode}/placements/${id}`)),
-        maxItems: wanted.length,
-        params: { $fields: "nextPageToken,placements(name,displayName)" },
-      }).catch(() => ({ items: [] })); // best-effort, like the PQL lookups below
-      for (const p of items) if (p.displayName) names.set(`PLACEMENT:${idFromResourceName(p.name)}`, p.displayName);
-      continue;
-    }
-    if (!table) continue;
-    try {
-      const { rows } = await pqlSelect({
-        selectText: `SELECT Id, Name FROM ${table}`,
-        statement: {
-          where: `Id IN (${ids.join(", ")})`,
-          limit: MAX_PAGE_SIZE,
-        },
-        networkCode,
-      });
-      for (const row of rows) {
-        const id = scalarText(row[0]);
-        const name = scalarText(row[1]);
-        if (id && name) names.set(`${entityType}:${id}`, name);
-      }
-    } catch {
-      // name resolution is best-effort — ids alone are still a valid answer
-    }
-  }
-  return names;
-}
-
-export const changeHistoryTool = defineTool({
-  name: "gam_change_history",
-  description:
-    "MODE: read-only. UI: **Admin → Change history**. Who changed what, when: GAM's change log (PQL Change_History) — entity type/id, " +
-    "CREATE/UPDATE/DELETE, timestamp, user. Both date bounds are REQUIRED (the table refuses open-ended scans). " +
-    "Newest first; page with before_id (no offset support in this table). User names resolved when available; entity " +
-    "names resolved for LINE_ITEM/AD_UNIT/PLACEMENT (other types return ids — look them up with their find/get " +
-    "tools). OUTPUT: change rows. WHEN TO USE: 'who paused this line item', 'what changed on order X this week', " +
-    "audit questions. NOTE: the log records THAT an entity changed, not field-level diffs, and only changes made IN GAM: " +
-    "a tag, wrapper, CMP or site change never shows here, so an empty result does not mean nothing was changed.",
-  inputSchema: {
-    start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Inclusive, network TZ (required)."),
-    end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Inclusive, network TZ (required)."),
-    entity_type: z.enum(CHANGE_ENTITY_TYPES).optional().describe("Only changes to this entity type."),
-    entity_id: z.string().regex(/^-?\d+$/).optional().describe("Only changes to this entity (pair with entity_type)."),
-    user_id: z.string().regex(/^-?\d+$/).optional().describe("Only changes made by this user (gam_users for ids)."),
-    before_id: z
-      .string()
-      .regex(/^[A-Za-z0-9_-]+$/)
-      .optional()
-      .describe("Pagination: the `nextBeforeId` from the previous page (returns strictly older changes)."),
-    limit: z.number().int().min(1).max(MAX_PAGE_SIZE).optional().describe("Default 50, max 500."),
-    network_code: networkCodeInput,
-  },
-  handler: async (args) => {
-    const networkCode = resolveNetwork(args);
-    const startDate = args.start_date as string;
-    const endDate = args.end_date as string;
-    if (endDate < startDate) throw new Error("end_date must not be before start_date");
-    const limit = (args.limit as number | undefined) ?? 50;
-    const { timeZoneId } = await networkMeta(networkCode);
-
-    const conditions = ["ChangeDateTime >= :startTime", "ChangeDateTime <= :endTime"];
-    const values: Record<string, BindValue> = {
-      startTime: { dateTime: `${startDate}T00:00:00`, timeZoneId },
-      endTime: { dateTime: `${endDate}T23:59:59`, timeZoneId },
-    };
-    if (args.entity_type) {
-      conditions.push("EntityType = :entityType");
-      values.entityType = args.entity_type as string;
-    }
-    if (args.entity_id) {
-      if (!Number.isSafeInteger(Number(args.entity_id))) throw new Error("entity_id exceeds the safe integer range");
-      conditions.push("EntityId = :entityId");
-      values.entityId = Number(args.entity_id);
-    }
-    if (args.user_id) {
-      if (!Number.isSafeInteger(Number(args.user_id))) throw new Error("user_id exceeds the safe integer range");
-      conditions.push("UserId = :userId");
-      values.userId = Number(args.user_id);
-    }
-    if (args.before_id) {
-      conditions.push("Id < :beforeId");
-      values.beforeId = args.before_id as string;
-    }
-
-    const fetchLimit = Math.min(limit + 1, MAX_PAGE_SIZE);
-    const { rows } = await pqlSelect({
-      selectText: "SELECT Id, ChangeDateTime, EntityType, EntityId, Operation, UserId FROM Change_History",
-      statement: {
-        where: conditions.join(" AND "),
-        values,
-        // Google's documented Change_History contract: sort by ChangeDateTime,
-        // keyset-page by Id. ORDER BY Id is refused by the live table
-        // (PublisherQueryLanguageSyntaxError.UNPARSABLE, verified 2026-08-24),
-        // so GAM itself must keep tie order Id-consistent across pages.
-        orderBy: "ChangeDateTime DESC",
-        limit: fetchLimit,
-      },
-      networkCode,
-    });
-    // at the 500 cap the overfetch collapses — a full page then means "assume more"
-    const hasMore = rows.length >= fetchLimit;
-    const visible = rows.slice(0, limit);
-
-    let changes: ChangeRow[] = visible.map((row) => ({
-      id: scalarText(row[0]),
-      changeTime: scalarText(row[1]),
-      entityType: scalarText(row[2]),
-      entityId: scalarText(row[3]),
-      operation: scalarText(row[4]),
-      userId: scalarText(row[5]),
-    }));
-
-    // name resolution: users via UserService; entities via PQL where a table exists
-    const userIds = [...new Set(changes.map((c) => c.userId).filter((id): id is string => Boolean(id)))];
-    const entityIdsByType = new Map<string, Set<string>>();
-    for (const c of changes) {
-      if (!c.entityType || !c.entityId || !(c.entityType in ENTITY_NAME_TABLES)) continue;
-      const set = entityIdsByType.get(c.entityType) ?? new Set<string>();
-      set.add(c.entityId);
-      entityIdsByType.set(c.entityType, set);
-    }
-    // name resolution is best-effort — BOTH lookups must be failure-proof here,
-    // not just via resolveEntityNames' internal per-type try/catch
-    const [userNames, entityNames] = await Promise.all([
-      resolveUserNames(networkCode, userIds).catch(() => new Map<string, string>()),
-      resolveEntityNames(networkCode, entityIdsByType).catch(() => new Map<string, string>()),
-    ]);
-    changes = changes.map((c) => ({
-      ...c,
-      ...(c.userId && userNames.has(c.userId) ? { userName: userNames.get(c.userId) } : {}),
-      ...(c.entityType && c.entityId && entityNames.has(`${c.entityType}:${c.entityId}`)
-        ? { entityName: entityNames.get(`${c.entityType}:${c.entityId}`) }
-        : {}),
-    }));
-
-    const lastId = changes.at(-1)?.id;
-    return {
-      networkCode,
-      dateRange: { start: startDate, end: endDate, timeZoneId },
-      changeCount: changes.length,
-      truncated: hasMore,
-      ...(hasMore && lastId ? { nextBeforeId: lastId } : {}),
-      ...(hasMore && !lastId ? { note: "more changes exist but the last row carried no Id — narrow the date window to continue" } : {}),
-      changes,
-      ...(changes.length === 0
-        ? { note: "nothing logged in GAM. Changes on the site, in the tag or in a header-bidding wrapper are not in this log: ask the user to check their own change log for these dates" }
-        : {}),
     };
   },
 });

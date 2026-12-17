@@ -1,6 +1,6 @@
 # GAM profile
 
-<!-- Written by the gam-setup skill. Edit by hand or re-run setup. Blank value = the skills use the network's own history. -->
+<!-- Written by the gam-setup skill. Edit by hand or re-run setup. Blank value = the skill's own default: the network's history, or the fixed alert levels of gam-breakage-check. -->
 
 network_code:
 network_name:
@@ -27,7 +27,7 @@ direct_sold:           # yes | no
 house:                 # yes | no
 mcm:                   # none | parent | child
 
-## Targets and alert levels (blank = judge against own history)
+## Targets and alert levels (blank = own history, or the breakage check's fixed levels)
 viewability_target:    # fraction, or a band "0.55-0.70" (below = price opportunity, above = volume opportunity)
 fill_floor:            # fraction per unit class, e.g. "in_page: 0.80, anchor: 0.40"
 ecpm_drop_alert:       # fraction, e.g. 0.25 = flag a 25% drop vs baseline

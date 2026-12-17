@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 const LIVE = process.env.GAM_INTEGRATION === "1";
 const LONG = 300_000;
 
-describe.skipIf(!LIVE)("REST canaries (rev 20261203)", () => {
+describe.skipIf(!LIVE)("REST canaries (rev 20261215)", () => {
   it("prospective availability forecast still IGNORES deviceCategoryTargeting → keep the SOAP fallback in src/gam/rest/forecast.ts", async () => {
     const { restPost } = await import("../../src/gam/rest/client.js");
     const { buildAvailabilityForecastBody } = await import("../../src/gam/rest/forecast.js");

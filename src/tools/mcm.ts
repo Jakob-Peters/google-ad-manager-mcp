@@ -28,7 +28,7 @@ export const sitesTool = defineTool({
     "OUTPUT: site rows. WHEN TO USE: 'is site X approved', O&O vs child inventory questions, " +
     "onboarding/approval audits. Child publisher detail lives on gam_child_publishers.",
   inputSchema: {
-    search: z.string().optional().describe("Substring match on the site URL."),
+    search: z.string().optional().describe("Part of the site URL, or a whole domain. Every part between dots must occur in the URL."),
     approval_status: z.enum(["DRAFT", "UNCHECKED", "APPROVED", "DISAPPROVED", "REQUIRES_REVIEW"]).optional().describe("Only sites with this Google review status: DRAFT (not submitted), UNCHECKED (submitted, in review, cannot serve), APPROVED, DISAPPROVED, REQUIRES_REVIEW (deactivated for dormancy, must be resubmitted)."),
     origin: z.enum(["OWN_AND_OPERATED", "CHILD", "ALL"]).optional().describe("Default ALL (origin is derived client-side)."),
     limit: z.number().int().min(1).max(500).optional().describe("Default 100."),
@@ -40,7 +40,8 @@ export const sitesTool = defineTool({
     const limit = (args.limit as number | undefined) ?? 100;
     const origin = (args.origin as string | undefined) ?? "ALL";
     const filter = and(
-      (args.search as string | undefined) ? contains("url", args.search as string) : undefined,
+      // on url, GAM's wildcard does not cross a dot ("*x.dk*" finds nothing): match each part
+      ...((args.search as string | undefined) ?? "").split(".").filter(Boolean).map((part) => contains("url", part)),
       (args.approval_status as string | undefined) ? cond("approvalStatus", "=", args.approval_status as string) : undefined,
     );
     const { items, totalSize, exhausted, nextPageToken } = await restListAll<RestSite>(

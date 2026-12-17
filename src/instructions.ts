@@ -23,7 +23,7 @@ IDS — never guess one. Resolve names to ids first: gam_ad_unit_tree / gam_get_
 READING RESULTS:
 · Money is always {amount, currency}, already converted — never scale it again.
 · Rates come back as fractions (0.5961 = 59.61%).
-· Dates are ISO; SOAP timestamps carry the network time zone ("2026-08-24T14:58:03 Europe/Berlin").
+· Dates are ISO; change history and PQL times carry the network time zone ("2026-08-24T14:58:03 Europe/Berlin").
 · Reports read every row (up to 100,000) and total them; max_rows only cuts what is returned. For a top list pass \`sort\`: without it the order is not a ranking.
 · Lists report \`truncated\` honestly and return a continuation token — if truncated, either page or say the answer is partial.
 · \`defaults_applied\`, \`valueNotes\`, \`checks_skipped\` and \`note\` mean the server assumed, converted or could not do something. Read them and pass the caveat on. Silence means nothing was touched.

@@ -46,7 +46,7 @@ A write GAM refuses is logged as `failed` (nothing changed); one that stops half
 
 | Entity | Operations |
 |---|---|
-| order | `submit`, `approve`, `disapprove`, `retract` (options: `allowOverbook`, `skipInventoryCheck`, `withoutReservation: true`), `pause`, `resume`, `archive`, `unarchive`, `delete` |
+| order | `submit` and `approve` (options: `allowOverbook` or `skipInventoryCheck`), `disapprove` (only from `DRAFT` or `PENDING_APPROVAL`), `retract` (only from `PENDING_APPROVAL`); these four take `withoutReservation: true`, `pause`, `resume`, `archive`, `unarchive`, `delete` |
 | line item | `reserve` (option `allowOverbook`), `release`, `activate` (only from `INACTIVE`), `pause`, `resume`, `archive`, `unarchive`, `delete` |
 | creative, line item creative, key, value, team, label | `activate`, `deactivate`; a line item creative also `delete` |
 | targeting preset | `delete` (GAM calls it deactivate, on a misspelled `targetingPreset` path; the preset is gone afterwards) |
@@ -63,7 +63,7 @@ A write GAM refuses is logged as `failed` (nothing changed); one that stops half
 
 Actions that GAM runs as a long-running operation (ad review center) are waited for (up to 60 s) before the read-back.
 
-Actions that move a computed status are checked against the statuses GAM may land in: approving can leave an order `PENDING_APPROVAL` on a network with an approval workflow, pausing an approved order pauses its line items while the order stays `APPROVED`, and releasing inventory moves a line item to `PAUSED_INVENTORY_RELEASED`.
+Actions that move a computed status are checked against the statuses GAM may land in: submitting can leave an order `PENDING_APPROVAL` or approve it at once, pausing an approved order pauses its line items while the order stays `APPROVED`, and releasing inventory moves a line item to `PAUSED_INVENTORY_RELEASED`. The options sent with an action are shown as a warning in the plan and the dialog.
 
 ## Bookings
 
@@ -111,7 +111,7 @@ Apply creates the order, then the line items; if one still fails, what was creat
 - Anything with delivery is archived (orders, line items) or deactivated (creatives, key-values, labels, teams), and the display name gets an ` (archived)` suffix first, so it is obvious in the UI why it is gone. Unarchiving removes the suffix.
 - Companies and contacts can be neither deleted, archived nor deactivated: undoing a create only adds the suffix.
 - Deals have no name, archive or delete in the API: undoing a deal create ends it (sets `endTime` to a few minutes from now).
-- `gam_write_revert` builds every undo: an update is set back field by field, and each action has its inverse (`retract` goes back to approved or pending, from the snapshot).
+- `gam_write_revert` builds every undo: an update is set back field by field, and an action by its inverse, where it has one. Approving an order has none: GAM can neither retract nor disapprove an approved order.
 
 ## Suites
 

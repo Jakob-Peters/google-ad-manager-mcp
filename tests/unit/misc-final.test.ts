@@ -7,7 +7,8 @@ vi.mock("../../src/gam/auth.js", () => ({
   downloadGamExport: vi.fn(async () => ({ error: "download disabled in unit tests" })),
   exportApiUrl: (u: string) => u,
 }));
-vi.mock("../../src/gam/network-meta.js", () => ({
+vi.mock("../../src/gam/network-meta.js", async (original) => ({
+  ...(await original<typeof import("../../src/gam/network-meta.js")>()),
   networkMeta: vi.fn(async () => ({ timeZoneId: "Europe/Berlin" })),
 }));
 
@@ -106,18 +107,8 @@ describe("gam_diagnose_order", () => {
         }),
       )
       .mockResolvedValueOnce(
-        soapResponse(
-          "select",
-          "<columnTypes><labelName>Id</labelName></columnTypes>" +
-            "<rows>" +
-            '<values xsi:type="TextValue"><value>c1</value></values>' +
-            '<values xsi:type="DateTimeValue"><value><date><year>2026</year><month>8</month><day>24</day></date><hour>9</hour><minute>0</minute><second>0</second><timeZoneId>Europe/Berlin</timeZoneId></value></values>' +
-            '<values xsi:type="TextValue"><value>UPDATE</value></values>' +
-            '<values xsi:type="NumberValue"><value>9</value></values>' +
-            "</rows>",
-        ),
+        jsonResponse({ changeEvents: [{ name: "networks/1111/changeEvents/c1", changeTime: "2026-08-24T07:00:00Z", operationType: "UPDATE", user: "networks/1111/users/9" }] }),
       )
-      // user names resolve over REST users.list since rev 20261203
       .mockResolvedValueOnce(jsonResponse({ users: [{ name: "networks/1111/users/9", displayName: "Alice" }] }));
 
     const result = (await diagnoseOrderTool.handler({ order_id: "4001" })) as {
@@ -129,7 +120,21 @@ describe("gam_diagnose_order", () => {
     expect(result.verdict).toBe("IMPAIRED"); // AT_RISK item + missing creatives = warnings, not broken
     expect(result.likely_causes.some((c) => c.includes("AT_RISK") || c.includes("BEHIND"))).toBe(true);
     expect(result.problemLineItems![0]).toMatchObject({ name: "li-risk", verdict: "AT_RISK", missingCreatives: true });
-    expect(result.checks.find((c) => c.check === "recent_changes")?.detail).toContain("Alice");
+    expect(result.checks.find((c) => c.check === "recent_changes")?.detail).toContain("Alice at 2026-08-24T09:00:00 Europe/Berlin");
+  });
+
+  it("names running line items behind pace next to ones that finished short", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse({ displayName: "Campaign X", status: "APPROVED" }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          lineItems: [LI("li-risk", { expectedDeliveryPercentage: 50, actualDeliveryPercentage: 10 }), { ...LI("li-short"), status: "COMPLETED" }],
+          totalSize: 2,
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({}));
+    const result = (await diagnoseOrderTool.handler({ order_id: "4001" })) as { likely_causes: string[] };
+    expect(result.likely_causes[0]).toBe("of 2 line item(s): 1 BEHIND or AT_RISK, 1 finished BELOW goal (UNDER_DELIVERED)");
   });
 
   it("all line items blocked (paused/draft) → IMPAIRED, never HEALTHY", async () => {
@@ -144,7 +149,7 @@ describe("gam_diagnose_order", () => {
           totalSize: 2,
         }),
       )
-      .mockResolvedValueOnce(soapResponse("select", ""));
+      .mockResolvedValueOnce(jsonResponse({}));
     const result = (await diagnoseOrderTool.handler({ order_id: "4001" })) as { verdict: string; likely_causes: string[] };
     expect(result.verdict).toBe("IMPAIRED");
     expect(result.likely_causes[0]).toContain("blocked states");
@@ -162,7 +167,7 @@ describe("gam_diagnose_order", () => {
           totalSize: 2,
         }),
       )
-      .mockResolvedValueOnce(soapResponse("select", ""));
+      .mockResolvedValueOnce(jsonResponse({}));
     const result = (await diagnoseOrderTool.handler({ order_id: "4001" })) as {
       verdict: string;
       problemLineItems?: unknown[];
@@ -177,7 +182,7 @@ describe("gam_diagnose_order", () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(jsonResponse({ displayName: "Campaign X", status: "PAUSED" }))
       .mockResolvedValueOnce(jsonResponse({ lineItems: [], totalSize: 0 }))
-      .mockResolvedValueOnce(soapResponse("select", ""));
+      .mockResolvedValueOnce(jsonResponse({}));
     const result = (await diagnoseOrderTool.handler({ order_id: "4001" })) as { verdict: string; likely_causes: string[] };
     expect(result.verdict).toBe("BROKEN");
     expect(result.likely_causes[0]).toContain("paused");

@@ -2,6 +2,26 @@
 
 Changes to the tools, their inputs and outputs, and their behaviour.
 
+## 1.4.0 — 2026-12-17
+
+### Changed
+- `gam_change_history`, the recent changes in `gam_diagnose_line_item` and `gam_diagnose_order`, and the team lookups in `gam_users` read the REST API; they used SOAP. Inputs are the same, and so are the fields, except those named below. Still on SOAP, because REST cannot do it yet: `gam_pql_query`, `gam_ads_txt_diagnostics`, and forecasts and traffic data for device categories.
+- `gam_change_history` gives `entityName` for every type GAM can name (orders, creatives, companies, users and more); it was line items, ad units and placements only. Large pages take longer because of it.
+- `gam_users` with `team_id` finds every member; it stopped at 500. `teamIdsTruncated` and `teamMembersTruncated` are gone, since nothing is cut any more.
+- `gam_diagnose_line_item`: a line item that has not started yet is `HEALTHY` when nothing else is wrong; it was `IMPAIRED`. The start date is in the `flight_window` check, no longer in `likely_causes`.
+- Order `retract` is refused in the plan unless the order is pending approval, `disapprove` on an approved order is too, and so is undoing an `approve`: GAM allows none of them, so they failed only when applied. To change an approved order, update it directly.
+- The plan and the confirmation dialog show the options of an action, such as `allowOverbook`, as a warning; they were sent without being shown.
+- `gam_write_log` says when the log is off and so holds only what was done since the server started.
+- Skills: corrections after a full run of all 11. Among them: orders are edited while approved, preferred deals are priced from their line items, changes to ad units are matched by id, inactive units in placements are found, and setup suggests `mixed` unless one side has about 70% of revenue.
+
+### Fixed
+- `gam_sites` finds a site by its whole domain. GAM's filter does not match across a dot, so `example.com` returned nothing and the answer said the site was not registered.
+- `gam_diagnose_order` names running line items behind pace also when others finished below goal.
+- `gam_diagnose_line_item`: a shortage of inventory is no longer called contradicted because some impressions were delivered; flight dates are days in network time (were UTC timestamps); a line item that never delivered says so, not "unknown".
+- **Security:** ids inside a batch were not checked, so a crafted id could put made-up lines in the confirmation dialog above the real change. Every plan now refuses anything that is not an id. The network check was not affected.
+- `gam_write_plan` takes ad review center ids (`<ca-pub code>/<ad id>`), as documented; outside a batch they were refused.
+- The plan for resuming a paused line item shows `READY` as the new status; it showed `DRAFT`.
+
 ## 1.3.0 — 2026-12-17
 
 ### Added

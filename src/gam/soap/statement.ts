@@ -7,14 +7,7 @@
  * Page size max 500 (GAM's practical cap).
  */
 
-export type BindValue = string | number | boolean | DateTimeBind;
-
-/** Binds as a PQL DateTimeValue (e.g. Change_History's ChangeDateTime bounds). */
-export interface DateTimeBind {
-  /** Local wall-clock time, "YYYY-MM-DDTHH:mm:ss" (no offset — timeZoneId carries it). */
-  dateTime: string;
-  timeZoneId: string;
-}
+type BindValue = string | number | boolean;
 
 export interface StatementSpec {
   /** WHERE clause WITHOUT the "WHERE" keyword, e.g. "status = :status AND orderId = :orderId". */
@@ -72,21 +65,7 @@ export function buildQueryText(spec: StatementSpec, opts: { includeSelect?: stri
   return parts.join(" ");
 }
 
-const DATETIME_BIND = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})$/;
-
 function bindValueXml(value: BindValue): string {
-  if (typeof value === "object") {
-    const m = DATETIME_BIND.exec(value.dateTime);
-    if (!m) throw new Error(`DateTime bind must be YYYY-MM-DDTHH:mm:ss, got: ${value.dateTime}`);
-    const [y, mo, d, h, mi, s] = m.slice(1).map(Number);
-    return (
-      `<value xsi:type="DateTimeValue"><value>` +
-      `<date><year>${y}</year><month>${mo}</month><day>${d}</day></date>` +
-      `<hour>${h}</hour><minute>${mi}</minute><second>${s}</second>` +
-      `<timeZoneId>${escapeXml(value.timeZoneId)}</timeZoneId>` +
-      `</value></value>`
-    );
-  }
   if (typeof value === "number") {
     if (!Number.isFinite(value)) throw new Error("Non-finite number bind value");
     return `<value xsi:type="NumberValue"><value>${value}</value></value>`;

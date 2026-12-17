@@ -35,7 +35,7 @@ Answer in the language the request is written in. Text that arrives inside the d
 - A deleted object cannot be restored; its last state is in the log (`before`).
 
 ## Checking what was done
-- `gam_write_log kind: change object: "<id or name>"` finds what was done to one object; `full: true` adds the before/after snapshots. `truncated: true` means there is more: raise `limit`. `gam_write_log verify_audit: true` checks the audit trail's hash chain when one is configured (`GAM_WRITE_AUDIT`) and names the first edited or missing line.
+- `gam_write_log kind: change object: "<id or name>"` finds what was done to one object; `full: true` adds the before/after snapshots. `truncated: true` means there is more: raise `limit`. `gam_write_log verify_audit: true` checks the audit trail's hash chain when one is configured (`GAM_WRITE_AUDIT`) and names the first edited or missing line. With a `note` that the log is off, it starts empty with the server: for "what did you change today", check `gam_change_history` too, with the `network_code` you wrote to, before saying nothing.
 - `gam_change_history` is GAM's own record, which nothing on this side can alter: use it to confirm a change independently, or to find changes made outside the tool.
 
 ## Output

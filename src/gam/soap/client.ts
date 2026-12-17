@@ -16,9 +16,8 @@ import { log } from "../../log.js";
  * Hand-rolled SOAP client : template-string envelopes POSTed
  * with fetch, parsed with xml2js (default options — every element is an array).
  *
- * Used only for the gap-filler services: Forecast, Creative, LICA, LineItem
- * (writes, v2), YieldGroup, Proposal(+LineItem), User(+TeamAssociation), PQL,
- * AdsTxt, Network (test-network ops).
+ * Used only where REST has a gap: forecasts by device category, PQL and the
+ * ads.txt diagnostics.
  */
 
 export interface SoapCallOptions {

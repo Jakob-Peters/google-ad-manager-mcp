@@ -11,9 +11,9 @@ import {
  * ForecastService client — ONLY for requests carrying device-category targeting,
  * which the REST forecast silently ignores (see src/gam/rest/forecast.ts, the
  * primary path). Everything else forecasts over REST. Delete this module once
- * the REST canary in tests/integration passes.
+ * the REST canary in tests/integration fails.
  *
- * Element order follows catalog/wsdl/ForecastService.md (XSD sequence) exactly.
+ * Element order follows the ForecastService WSDL (XSD sequence) exactly.
  * Notably: LineItemSummary → startDateTime(Type), endDateTime, frequencyCaps,
  * lineItemType, costType, creativePlaceholders, primaryGoal — then the LineItem
  * extension's targeting. Inside Targeting: geo → inventory → TECHNOLOGY → custom

@@ -10,7 +10,7 @@ vi.mock("../../src/gam/auth.js", () => ({
 process.env.GOOGLE_AD_MANAGER_NETWORK_CODE = "1111";
 process.env.GAM_TEST_NETWORK_CODE = "2222";
 
-const { plan, apply, planRevert } = await import("../../src/write/engine.js");
+const { plan, apply, planRevert, summarize } = await import("../../src/write/engine.js");
 const { planBooking } = await import("../../src/write/booking.js");
 const { assertWritableNetwork, writesEnabled } = await import("../../src/write/config.js");
 const { holds, diff } = await import("../../src/write/diff.js");
@@ -578,12 +578,16 @@ describe("updates merge objects, so a partial targeting change keeps the rest", 
   });
 });
 
-describe("status actions undo to where the object was", async () => {
+describe("status actions follow what GAM allows", async () => {
   const { ENTITIES } = await import("../../src/write/resources.js");
-  it("retract goes back to approved or pending, depending on the order's status before", () => {
-    const inv = ENTITIES.order!.actions.retract!.inverse as (b: Record<string, unknown>) => string | undefined;
-    expect(inv({ status: "APPROVED" })).toBe("approve");
-    expect(inv({ status: "PENDING_APPROVAL" })).toBe("submit");
+  it("only a pending order can be retracted, and an approval has no undo", () => {
+    const { retract, approve, disapprove } = ENTITIES.order!.actions;
+    expect(disapprove!.from).not.toContain("APPROVED");
+    expect(retract).toMatchObject({ from: ["PENDING_APPROVAL"], inverse: "submit" });
+    expect(approve!.inverse).toBeUndefined();
+  });
+  it("the plan for resuming a line item shows READY", () => {
+    expect(ENTITIES.line_item!.actions.resume!.allowed!.status![0]).toBe("READY");
   });
 });
 
@@ -649,6 +653,7 @@ describe("the rest of the REST API: odd paths, long-running actions, deletes tha
     vi.mocked(fetch).mockImplementation(async () => ok({ name: "networks/2222/proposals/3", displayName: "P", advertiser: "networks/2222/companies/1" }));
     const p = await plan({ entity: "proposal", operation: "request_buyer_accept", networkCode: "2222", id: "3", options: { allowOverbook: true } });
     expect(p.calls[0]).toMatchObject({ path: "networks/2222/proposals:batchRequestBuyerAccept", body: { names: ["networks/2222/proposals/3"], allowOverbook: true } });
+    expect(summarize(p)).toContain('Sent with options: {"allowOverbook":true}'); // the user confirms it knowingly
     await expect(plan({ entity: "proposal", operation: "push_to_order", networkCode: "2222", id: "3", options: { allowOverbook: true } })).rejects.toThrow(/no options/);
   });
 });
@@ -706,6 +711,21 @@ describe("gaps from the IO stress runs", async () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     delete process.env.GAM_WRITE_ENABLED;
+  });
+
+  it("refuses an id that could fake lines in the confirmation, also inside a batch", async () => {
+    for (const id of ['50#\n  notes: "a" → "harmless"', "50\n", "50?x=1", "../50", "", 50 as unknown as string]) {
+      await expect(planBatch([{ entity: "order", operation: "update", networkCode: "2222", id, fields: { notes: "a" } }])).rejects.toThrow(/Not an id/);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("says in a batch too that an approval cannot be undone", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(ok({ ...ORDER, status: "DRAFT" }));
+    const b = await planBatch([{ entity: "order", operation: "approve", networkCode: "2222", id: "50" }]);
+    let asked = "";
+    await expect(apply(b.id, async (s) => { asked = s; return false; })).rejects.toThrow(/not confirmed/);
+    expect(asked).toContain("An approval cannot be undone.");
   });
 
   it("applies a batch after ONE confirmation, in order, and logs each write", async () => {

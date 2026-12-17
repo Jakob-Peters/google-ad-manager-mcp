@@ -34,17 +34,13 @@ export interface ActionDef {
   method: string;
   /** names: {names:[...]} · requests: {requests:[{name}]} */
   body: "names" | "requests";
-  /**
-   * The operation that undoes this one; undefined = cannot be undone (delete).
-   * A function picks it from the state before (retract goes back to approved
-   * or to pending, depending on where the order was).
-   */
-  inverse?: Operation | ((before: Obj) => Operation | undefined);
+  /** The operation that undoes this one; undefined = cannot be undone (delete, approving an order). */
+  inverse?: Operation;
   /** What the read-back must show afterwards. */
   expect: Record<string, unknown>;
   /**
-   * Fields GAM moves to one of several values (approve → APPROVED, or
-   * PENDING_APPROVAL on networks with an approval workflow). The read-back
+   * Fields GAM moves to one of several values (submit → PENDING_APPROVAL,
+   * or APPROVED where no approval is needed). The read-back
    * must show one of them; the plan shows the first.
    */
   allowed?: Record<string, string[]>;
@@ -102,10 +98,6 @@ const A = (
   more: Partial<ActionDef> = {},
 ): ActionDef => ({ method, body, inverse, expect, ...more });
 
-// an order goes back to where it was before a retract
-const unRetract = (before: Obj): Operation | undefined =>
-  before.status === "APPROVED" ? "approve" : before.status === "PENDING_APPROVAL" ? "submit" : undefined;
-
 export const ENTITIES: Record<string, EntityDef> = {
   company: {
     key: "company",
@@ -138,16 +130,19 @@ export const ENTITIES: Record<string, EntityDef> = {
         options: ["skipInventoryCheck", "allowOverbook"],
         withoutReservation: "batchSubmitForApprovalWithoutReservationChanges",
       }),
-      approve: A("batchApprove", "retract", {}, "names", {
+      // GAM refuses to retract or disapprove an approved order
+      approve: A("batchApprove", undefined, {}, "names", {
         allowed: { status: ["APPROVED"] },
         options: ["skipInventoryCheck", "allowOverbook"],
         withoutReservation: "batchApproveWithoutReservation",
       }),
       disapprove: A("batchDisapprove", "submit", {}, "names", {
+        from: ["DRAFT", "PENDING_APPROVAL"],
         allowed: { status: ["DISAPPROVED"] },
         withoutReservation: "batchDisapproveWithoutReservationChanges",
       }),
-      retract: A("batchRetract", unRetract, {}, "names", {
+      retract: A("batchRetract", "submit", {}, "names", {
+        from: ["PENDING_APPROVAL"],
         allowed: { status: ["DRAFT"] },
         withoutReservation: "batchRetractWithoutReservationChanges",
       }),
@@ -164,7 +159,7 @@ export const ENTITIES: Record<string, EntityDef> = {
     update: "patch",
     actions: {
       pause: A("batchPause", "resume", { status: "PAUSED" }),
-      resume: A("batchResume", "pause", {}, "names", { allowed: { status: LI_STATUSES.filter((x) => x !== "PAUSED") } }),
+      resume: A("batchResume", "pause", {}, "names", { allowed: { status: ["READY", ...LI_STATUSES.filter((x) => x !== "PAUSED" && x !== "READY")] } }),
       archive: A("batchArchive", "unarchive", { archived: true }),
       unarchive: A("batchUnarchive", "archive", { archived: false }),
       delete: A("batchDelete", undefined, {}),

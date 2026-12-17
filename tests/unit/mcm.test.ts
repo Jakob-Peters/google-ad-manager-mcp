@@ -16,6 +16,12 @@ describe("gam_sites", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
   afterEach(() => vi.unstubAllGlobals());
 
+  it("searches a domain part by part, since GAM's url wildcard does not cross a dot", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ sites: [{ name: "networks/1111/sites/1", url: "example.dk" }], totalSize: 1 }), { status: 200 }));
+    await sitesTool.handler({ search: "example.dk" });
+    expect(new URL(String(vi.mocked(fetch).mock.calls[0]![0])).searchParams.get("filter")).toBe('(url = "*example*") AND (url = "*dk*")');
+  });
+
   it("derives origin from childNetworkCode and filters client-side", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       jsonResponse({

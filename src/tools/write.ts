@@ -4,7 +4,7 @@ import { changeReport, type FieldChange } from "../write/diff.js";
 import { find, type LogRecord } from "../write/store.js";
 import { verifyAuditFile } from "../write/audit.js";
 import { listAssets } from "../write/assets.js";
-import { apply, plan, planBatch, planRevert, recent, summarize, type Plan } from "../write/engine.js";
+import { ID, apply, plan, planBatch, planRevert, recent, summarize, type Plan } from "../write/engine.js";
 import { label, namesIn, rewrite, withNames } from "../write/names.js";
 import { dryRunBooking, planBooking } from "../write/booking.js";
 import { ENTITIES, OPERATIONS } from "../write/resources.js";
@@ -23,7 +23,7 @@ const SHOW_ALL =
 
 /** What the user confirms and sees: names next to ids, and how long an undo is possible when nothing is kept on disk. */
 async function forUser(summary: string, networkCode: string, operation: unknown): Promise<string> {
-  const undo = writeLogOff() && operation !== "delete" ? "\nUndo, where possible, works only until the server stops (GAM_WRITE_LOG=off)." : "";
+  const undo = writeLogOff() && operation !== "delete" && !summary.endsWith("cannot be undone.") ? "\nUndo, where possible, works only until the server stops (GAM_WRITE_LOG=off)." : "";
   return (await withNames(summary, networkCode)) + undo;
 }
 
@@ -59,7 +59,7 @@ export const writePlanTool = defineTool({
     `ENTITIES (enabled suites: ${enabledSuites().join(", ")}): ${Object.values(ENTITIES).map((e) => `${e.key} (${e.suite})`).join(", ")}. ` +
     "OPERATIONS: create (fields = the new object), update (fields = only what changes; objects such as targeting are MERGED into the current value, " +
     "null removes a key, lists such as frequencyCaps or targetedAdUnits are replaced whole — the diff shows the full result), and per entity: " +
-    "orders submit/approve/disapprove/retract (draft → pending → approved), pause/resume, archive/unarchive, delete (never served); " +
+    "orders submit/approve/disapprove/retract (draft → pending → approved; retract only from pending, an approval cannot be undone), pause/resume, archive/unarchive, delete (never served); " +
     "line items activate, reserve/release (inventory), pause/resume, archive/unarchive, delete; creatives, attachments, teams, labels, key-values activate/deactivate. Removing something that never served deletes it; " +
     "anything with delivery is archived (or deactivated) with an ' (archived)' suffix instead. BOOKINGS: entity 'booking' plans an order " +
     "and its line items as one unit and validates all of it first (order name free, every line item checked by GAM through a forecast) " +
@@ -70,7 +70,7 @@ export const writePlanTool = defineTool({
   inputSchema: {
     entity: z.enum(["booking", "batch", ...Object.keys(ENTITIES)] as [string, ...string[]]).describe("What to change. 'booking' = an order plus its line items as one unit (create only). 'batch' = several writes under one confirmation: fields.items = [{entity, operation, id?, fields?, options?}, …] (up to 25; e.g. all creatives of a booking, then all attachments)."),
     operation: z.enum(OPERATIONS).describe("What to do."),
-    id: z.string().regex(/^\d+(\/\d+)?$/).optional().describe("The object's id (all operations except create). Line item creatives: \"<line item id>/<creative id>\"."),
+    id: z.string().regex(ID).optional().describe("The object's id (all operations except create). Line item creatives: \"<line item id>/<creative id>\"; ad review center ads: \"<ca-pub code>/<ad id>\"."),
     fields: z.record(z.string(), z.unknown()).optional().describe("create: the full new object. update: only the fields that change. booking: {order: {...}, lineItems: [{...}, ...]} (line items without 'order')."),
     options: z.record(z.string(), z.unknown()).optional().describe("Action options: allowOverbook (submit, approve, reserve), skipInventoryCheck (submit, approve), withoutReservation: true (submit, approve, disapprove, retract without touching reservations). booking: dry_run: true runs every check (GAM's forecast per line item included) and returns problems, warnings and availability without planning anything, also before the advertiser exists."),
     network_code: z.string().optional().describe("Default: the first network in GAM_WRITE_NETWORKS (the test network)."),
@@ -162,6 +162,8 @@ export const writeApplyTool = defineTool({
             : v.matched
           ? change.operation === "delete"
             ? "Deleted and verified gone. A delete cannot be undone; its last state is in the write log (gam_write_log, this changeId)."
+            : change.entity === "order" && change.operation === "approve"
+              ? "Applied and verified. An approval cannot be undone: GAM can neither retract nor disapprove an approved order."
             : change.entity === "batch"
               ? "Applied and verified. To undo, call gam_write_revert with each changeId in `objects`, the last one first (a batch id cannot be reverted, and a delete cannot be undone)."
               : "Applied and verified. To undo, call gam_write_revert with this changeId."
@@ -269,7 +271,10 @@ export const writeLogTool = defineTool({
     const object = args.object as string | undefined;
     const matching = recent().filter((r) => (!kind || r.kind === kind) && (!object || isAbout(r, object)));
     const rows = matching.slice(0, (args.limit as number | undefined) ?? 20);
-    return { items: args.full ? rows : rows.map(shortRow), total: matching.length, truncated: rows.length < matching.length };
+    return {
+      items: args.full ? rows : rows.map(shortRow), total: matching.length, truncated: rows.length < matching.length,
+      ...(writeLogOff() ? { note: "GAM_WRITE_LOG=off: only what was done since the server started. Earlier changes are in gam_change_history." } : {}),
+    };
   },
 });
 

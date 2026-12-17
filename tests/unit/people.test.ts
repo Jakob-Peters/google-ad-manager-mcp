@@ -12,13 +12,6 @@ function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200 });
 }
 
-function soapUta(inner: string): Response {
-  return new Response(
-    `<?xml version="1.0"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><getUserTeamAssociationsByStatementResponse xmlns="ns"><rval>${inner}</rval></getUserTeamAssociationsByStatementResponse></soap:Body></soap:Envelope>`,
-    { status: 200 },
-  );
-}
-
 describe("gam_teams", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
   afterEach(() => vi.unstubAllGlobals());
@@ -36,16 +29,14 @@ describe("gam_users", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
   afterEach(() => vi.unstubAllGlobals());
 
-  // REST users.list since rev 20261203; team MEMBERSHIP is still SOAP (UTA).
   const ALICE = { name: "networks/1111/users/9", displayName: "Alice", email: "a@x.example", role: "networks/1111/roles/-1", active: true, serviceAccount: false };
   const BOT = { name: "networks/1111/users/10", displayName: "SA Bot", email: "sa@x.iam", role: "networks/1111/roles/2", active: true, serviceAccount: true };
   const ROLES = { roles: [{ name: "networks/1111/roles/-1", displayName: "Administrator" }, { name: "networks/1111/roles/2", displayName: "Trafficker" }] };
 
-  /** Routes REST users/roles and SOAP UTA by URL; `users` decides what the users endpoint returns. */
-  function route(users: (url: URL) => unknown, uta?: string, single: Record<string, unknown> = {}) {
+  /** Routes users and roles by URL; `users` decides what the users endpoint returns. */
+  function route(users: (url: URL) => unknown, single: Record<string, unknown> = {}) {
     vi.mocked(fetch).mockImplementation(async (input) => {
       const u = String(input);
-      if (u.includes("UserTeamAssociationService")) return soapUta(uta ?? "");
       if (u.includes("/roles")) return jsonResponse(ROLES);
       // direct GET networks/{n}/users/{id} — the fallback for ids users.list omits
       const one = /\/users\/(-?\d+)(\?|$)/.exec(u);
@@ -119,7 +110,7 @@ describe("gam_users", () => {
   it("an id users.list omits is resolved by a direct GET; an id absent from both lands in notReturned", async () => {
     // live: users.list omits some real users that GET returns ("Google Publisher Support")
     const SUPPORT = { name: "networks/1111/users/160001", displayName: "Google Publisher Support", active: true, serviceAccount: false };
-    route(() => ({ users: [ALICE] }), undefined, { "160001": SUPPORT });
+    route(() => ({ users: [ALICE] }), { "160001": SUPPORT });
     const result = (await usersTool.handler({ user_ids: ["9", "160001", "11"] })) as {
       items: Array<Record<string, unknown>>;
       notReturned?: string[];
@@ -128,29 +119,31 @@ describe("gam_users", () => {
     expect(result.notReturned).toEqual(["11"]);
   });
 
-  it("team_id (incl. -1) resolves members via UTA then fetches those users", async () => {
-    route(
-      () => ({ users: [ALICE, BOT] }),
-      "<totalResultSetSize>2</totalResultSetSize><results><userId>9</userId><teamId>-1</teamId></results><results><userId>10</userId><teamId>-1</teamId></results>",
-    );
-    const result = (await usersTool.handler({ team_id: "-1" })) as { items: unknown[] };
-    expect(result.items.length).toBe(2);
-    expect(userCalls()[0]!.searchParams.get("filter")).toContain('(name = "networks/1111/users/9") OR (name = "networks/1111/users/10")');
+  const inTeams = (u: object, ...ids: string[]) => ({ ...u, teamAssociations: ids.map((id) => ({ team: `networks/1111/teams/${id}` })) });
+
+  it("team_id (incl. -1) keeps the members, narrows by user_ids, and names an inactive member", async () => {
+    const all = [inTeams(BOT, "-1"), inTeams(ALICE, "-1", "5"), inTeams({ ...ALICE, name: "networks/1111/users/12", active: false }, "-1"), { ...ALICE, name: "networks/1111/users/13" }] as Array<{ name: string }>;
+    route((url) => ({ users: all.filter((u) => (url.searchParams.get("filter") ?? u.name).includes(u.name)) }));
+    const ids = async (args: object) => {
+      const r = (await usersTool.handler(args)) as { items: Array<{ id: string }>; notReturned?: string[] };
+      return [r.items.map((u) => u.id), r.notReturned];
+    };
+    expect(await ids({ team_id: "-1" })).toEqual([["9", "10"], ["12"]]);
+    expect(await ids({ team_id: "5" })).toEqual([["9"], undefined]);
+    expect(await ids({ team_id: "-1", user_ids: ["10", "13"] })).toEqual([["10"], undefined]);
   });
 
-  it("include_teams attaches team ids via one batched UTA lookup", async () => {
-    route(() => ({ users: [ALICE, BOT], totalSize: 2 }), "<results><userId>9</userId><teamId>-1</teamId></results><results><userId>9</userId><teamId>5</teamId></results>");
+  it("include_teams lists each user's team ids without another lookup", async () => {
+    route(() => ({ users: [inTeams(ALICE, "-1", "5"), BOT], totalSize: 2 }));
     const result = (await usersTool.handler({ include_teams: true })) as { items: Array<Record<string, unknown>> };
-    expect(result.items[0]!.teamIds).toEqual(["-1", "5"]);
-    expect(result.items[1]!.teamIds).toEqual([]);
-    expect(vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes("UserTeamAssociationService")).length).toBe(1);
+    expect(result.items.map((u) => u.teamIds)).toEqual([["-1", "5"], []]);
+    expect(userCalls()).toHaveLength(1);
   });
 
-  it("empty team returns an honest empty result without a user query", async () => {
-    route(() => ({ users: [] }), "<totalResultSetSize>0</totalResultSetSize>");
+  it("an empty team says so", async () => {
+    route(() => ({ users: [ALICE] }));
     const result = (await usersTool.handler({ team_id: "42" })) as { items: unknown[]; note?: string };
     expect(result.items).toEqual([]);
     expect(result.note).toContain("no members");
-    expect(vi.mocked(fetch).mock.calls.length).toBe(1);
   });
 });

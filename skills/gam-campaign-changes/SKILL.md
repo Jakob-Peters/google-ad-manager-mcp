@@ -21,7 +21,7 @@ When a request's type and its text disagree (a "creative switch" whose notes ask
 | Extend or move dates | `targetEndTime` (`endTime` is output only: GAM derives it); `startTime` only before it starts | A start in the past is refused. |
 | Goal or budget | `goal.units` (objects merge: `{goal: {units: "600000"}}` keeps the rest) | Forecast first on guaranteed items. |
 | Rate | `rate: {currencyCode, units, nanos}` | |
-| Add geo or key-values | `targeting: {geoTargeting: {targetedGeos: ["networks/<code>/geoTargets/<id>"]}}` keeps the ad units, but `targetedGeos` is a list: send the current places plus the new one. The same goes for key-values (`customTargetingClauses`, shape in gam-booking) | Ids from `gam_geo_lookup`. |
+| Add geo or key-values | `targeting: {geoTargeting: {targetedGeos: ["networks/<code>/geoTargets/<id>"]}}` keeps the ad units, but `targetedGeos` is a list: send the current places plus the new one. A city inside a country already targeted adds nothing and is refused: ask whether the user wants only the city, then replace the country. Key-values are a whole list too (`customTargetingClauses`, shape in gam-booking) | Ids from `gam_geo_lookup`. |
 | Ad units | `targeting.inventoryTargeting.targetedAdUnits` is a list: send the whole new list | |
 | Frequency caps | `frequencyCaps: [{maxImpressions: "2", timeAmount: "1", timeUnit: "DAY"}]` is a list: send all caps, `[]` removes them | |
 | Delivery: pacing, rotation, display creatives, day parts, limits, extension | `deliveryRateType`, `creativeRotationType`, `roadblockingType`, `targeting.dayPartTargeting`, `secondaryGoals`, `autoExtensionDays`: values in gam-booking | Read the current ones in `gam_get_line_item` `deliverySettings`. A Sponsorship's `goal.units` is a percentage. |
@@ -34,11 +34,12 @@ When a request's type and its text disagree (a "creative switch" whose notes ask
 ## Status actions
 | Want | Operation | GAM's rules |
 |---|---|---|
-| Stop now, keep it | line item or order `pause`; back with `resume` | Pause and activate need active creatives on the line item. Pausing an approved order pauses its line items; the order stays APPROVED. |
+| Stop now, keep it | line item or order `pause`; back with `resume` | Pause and activate need active creatives on the line item. Pausing an approved order pauses its line items; the order stays APPROVED. A `DRAFT` line item cannot be paused. |
 | Start an inactive line item | `activate` | Only from `INACTIVE`. A `DRAFT` one starts when its order is approved. |
 | Free the inventory | `release`; `reserve` (option `allowOverbook`) | Release, then reserve, leaves the line item `PAUSED`: `resume` brings it back. |
-| Approve | order `submit` / `approve` | `withoutReservation: true` skips reservation changes; approving without it fails while line items are unreserved. May stay `PENDING_APPROVAL` under a workflow. |
-| Edit an approved order freely | `retract` (back to draft), edit, `approve` again | Undoing a retract goes back to approved or pending, whichever it was. |
+| Approve | order `submit` / `approve` | `withoutReservation: true` skips reservation changes; approving without it fails while line items are unreserved. Too little inventory: `allowOverbook: true`, only if the user accepts it. GAM refuses it together with `skipInventoryCheck`, which needs its own permission. After `submit` it may stay `PENDING_APPROVAL` until someone approves it. |
+| Edit an approved order | `update` it directly | It stays approved. GAM can neither retract nor disapprove an approved order, so an approval cannot be undone. |
+| Take back a pending order | `retract` (back to draft) | Only from `PENDING_APPROVAL`. |
 | End it | `archive` (with ` (archived)` suffix); `delete` only if it never served | |
 
 ## Creatives

@@ -28,7 +28,7 @@ Reports A, B and C, plus the extra ones named below only when they apply (usuall
 - **C** two single-day unit reports, yesterday and the same weekday last week: the site grouping's id and name, `AD_UNIT_ID`, `AD_UNIT_NAME`, no `DATE`, same metrics, `max_rows` high enough for every unit (check `totalRowCount`). One day per report keeps it to a few thousand rows, where a 15-day unit report runs to tens of thousands and truncates. It still catches the break a site total hides: one format or unit going dark while the rest of the site holds.
 - **Follow-up**, only for units and sites that were flagged: one report by `DATE` x `AD_UNIT_ID` over the 15 days for them and their siblings. It dates the break, gives the 7-day average C lacks, and shows whether last week was itself a peak.
 
-| # | Detector | Default (profile overrides) |
+| # | Detector | Level (a field named here: the profile's value wins) |
 |---|---|---|
 | 1 | A site's ad requests fall vs baseline | -50% (`outage_drop`) |
 | 2 | A unit that was above `min_volume` falls in report C, or a site with at least 5 such units loses half of them to near zero | -50% vs the same weekday last week |

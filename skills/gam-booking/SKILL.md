@@ -25,7 +25,7 @@ IOs are typed by hand and often contradict themselves. Check, and decide before 
 - **Currency**: book only in the network's currency (`gam_network_info`) unless the network has that currency enabled. A price in another currency: ask for it in the network currency; never convert on your own rate.
 - **Dates**: a start in the past, an end before the start, week numbers (ISO weeks, Monday to Sunday), a missing year: convert and state the dates when only one reading is possible (a missing year where only next year lies ahead); ask when two readings are possible or the dates are impossible. A start of "today" becomes the next full hour, stated.
 
-**Ask before booking** whenever you had to interpret a price, a volume, a date, a site or an advertiser. Do not book first and ask afterwards: a booked line item reserves inventory and shows in everyone's forecast. What is clear can be booked; book nothing for the part that is not.
+**Ask before booking** whenever a price, a volume, a date, a site or an advertiser can be read in more than one way. With one possible reading, state it and go on. Do not book first and ask afterwards: a booked line item reserves inventory and shows in everyone's forecast. What is clear can be booked; book nothing for the part that is not.
 
 ## Collect
 | Needed | How |
@@ -92,13 +92,13 @@ A line item has one price, one goal and one set of targeting. Anything with its 
 - Sections and pages (the front page, a section): a key-value (`gam_targeting_keys` / `_values`) or a child ad unit. No match: ask; never drop the targeting and run on the whole site.
 - Postal codes: coverage differs by country, so look them up with `country_code`. Missing or `targetable: false`: use the towns, municipalities or regions that cover them, list them, and say it is an approximation.
 - Regions and towns: `gam_geo_lookup`; check that each name resolved to the right level (municipality vs city; a plain name often returns only the city, so also search "<name> Municipality"; some capitals have none, and the level then differs between the cities: say so). The level asked for does not exist in GAM: offer the nearest one, say how it differs, and ask before booking. A region that is not one GAM geo (an island group, a local area) is the set of geos that make it up: list them and say it is an approximation.
-- **Creative targeting** (one size only on desktop, when a desktop-only and a mobile-only size share a line item): book the line item, then `update` it with `creativeTargetings: [{"creativeTargetingDisplayName": "Desktop", "targeting": {"technologyTargeting": {…30000…}}}]`, then attach that creative with `targetingDisplayName: "Desktop"`. GAM's booking check refuses creative targeting inside the booking itself.
+- **Creative targeting** (one size only on desktop, when a desktop-only and a mobile-only size share a line item): book the line item, then `update` it with `creativeTargetings: [{"creativeTargetingDisplayName": "Desktop", "targeting": {"technologyTargeting": {…30000…}}}]`, then attach that creative with `targetingDisplayName: "Desktop"`. GAM's booking check refuses a placeholder that names it (`creativeTargetingDisplayName`) inside the booking itself.
 
 ### Video
 A video line item needs all of these, or GAM refuses it: `"environmentType": "VIDEO_PLAYER"`, `"maxVideoCreativeDuration": "30s"` (the longest film; ask when the IO does not say), placeholder size as the player's (640x360), and inside `targeting`: `"requestPlatformTargeting": {"requestPlatforms": ["VIDEO_PLAYER"]}`.
 
 ### Delivery settings
-Set one only when the IO asks for it, and name the ones GAM defaulted. Read them back with `gam_get_line_item` (`deliverySettings`). If GAM refuses or drops one term, ask before booking without it when it protects the deal (a limit, a blackout, a cap); otherwise book as a draft without it and name the missing term first in the answer. Do not retry the same value.
+Set one only when the IO asks for it (always set `creativeRotationType`, which GAM requires, and `deliveryRateType`: `EVENLY` unless the IO says otherwise), and name the ones GAM defaulted. Read them back with `gam_get_line_item` (`deliverySettings`). If GAM refuses or drops one term, ask before booking without it when it protects the deal (a limit, a blackout, a cap); otherwise book as a draft without it and name the missing term first in the answer. Do not retry the same value.
 | In the GAM UI | Field | Values |
 |---|---|---|
 | Deliver impressions | `deliveryRateType` | `EVENLY`, `FRONTLOADED`, `AS_FAST_AS_POSSIBLE` |

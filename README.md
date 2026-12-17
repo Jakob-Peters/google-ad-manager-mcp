@@ -6,7 +6,7 @@
 
 **An open-source MCP server that gives Claude (or any MCP client) access to a Google Ad Manager network: reads, and opt-in writes you confirm.**
 
-[![Version](https://img.shields.io/badge/version-1.3.0-4f8cff?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.4.0-4f8cff?style=flat-square)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-34c38f?style=flat-square)](LICENSE)
 [![Mode](https://img.shields.io/badge/mode-read%20%2B%20opt--in%20write-0b1220?style=flat-square)](#safety)
 [![Tools](https://img.shields.io/badge/tools-55%20read%20%2B%205%20write-4f8cff?style=flat-square)](#tools)
@@ -15,7 +15,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white)](tsconfig.json)
 
 [**Quick start**](#quick-start) ·
-[**What's new**](#whats-new-in-v130) ·
+[**What's new**](#whats-new-in-v140) ·
 [**Skills**](#skills) ·
 [**Tools**](#tools) ·
 [**Why REST + SOAP**](#why-rest-and-soap) ·
@@ -33,13 +33,15 @@ https://github.com/user-attachments/assets/f40376e3-e728-44a3-88ce-36e22bf7286e
 
 Reports, forecasts, pacing, delivery diagnosis, inventory, targeting, creatives, deals and change history, in plain language. **55 read-only tools**: none of them creates, changes or deletes anything in your network. **5 write tools**, off unless you switch them on, make changes the safe way: you see and confirm every one.
 
+## What's new in v1.4.0
+
+**Less SOAP.** The change history, the recent changes in a diagnosis and team memberships now come from Google's REST API. The change history names every object GAM can name, not only line items, ad units and placements. Three things stay on SOAP until REST can do them: see [why REST and SOAP](#why-rest-and-soap).
+
+**Clearer answers and safer writes.** Sites are found by their whole domain, a line item that has not started yet is no longer called impaired, order actions GAM would refuse are refused in the plan, and the confirmation dialog shows options such as `allowOverbook`. One security fix: update if you use the write tools. See the [changelog](CHANGELOG.md).
+
 ## What's new in v1.3.0
 
 **Names next to ids.** Write plans, the confirmation dialog and the change report say `"Acme" (ID: 123)` instead of a bare resource name. After a write you get every object it touched with its id, the write log is short and can be filtered by object, and the write skills have fewer gaps. See the [changelog](CHANGELOG.md).
-
-## What's new in v1.2.1
-
-**Security fix: update if you use the write tools.** Since 1.0.0, a creative attachment planned on one network could name a line item of another, production included, and the request went there. Plans and the client now refuse that. Also fixed: a booking GAM did not answer is no longer logged as failed. See the [changelog](CHANGELOG.md).
 
 ## Quick start
 
@@ -152,11 +154,9 @@ Google's [Ad Manager REST API](https://developers.google.com/ad-manager/api/refe
 - ads.txt diagnostics
 - forecasts and traffic data that target device categories: REST accepts the targeting but ignores it and returns run-of-network numbers
 
-Change history and team memberships are in REST too; this server still reads them over SOAP and moves them next.
-
 So this server is a hybrid. REST is used wherever it covers the job, pinned to a discovery revision, and SOAP (`v202608`) fills the gaps.
 
-Google has [deprecated SOAP](https://developers.google.com/ad-manager/api/soap/deprecation): API clients new to it are blocked from 1 February 2027, and it shuts down on 1 March 2028. Until the items above move to REST, a setup that cannot use SOAP has everything except those, change history and team memberships.
+Google has [deprecated SOAP](https://developers.google.com/ad-manager/api/soap/deprecation): API clients new to it are blocked from 1 February 2027, and it shuts down on 1 March 2028. Until the items above move to REST, a setup that cannot use SOAP has everything except those.
 
 > [!IMPORTANT]
 > **The goal is REST-only.** As Google moves each remaining service to REST, the matching tool moves over and its SOAP code is deleted. A canary test (`GAM_INTEGRATION=1 npm run test:integration`) starts failing the day REST honours device categories, which is the signal to drop that fallback too.
@@ -354,7 +354,7 @@ Each skill has an `evals/` folder with test cases in the format `claude plugin e
 |---|---|
 | **Money** | Always `{amount, currency}`, converted exactly once (REST units+nanos, SOAP and report micros) |
 | **Rates** | Fractions (0.5961 = 59.61%) |
-| **Dates** | ISO strings; SOAP datetimes carry the network time zone (`2026-08-24T14:58:03 Europe/Berlin`) |
+| **Dates** | ISO strings; change history and PQL times carry the network time zone (`2026-08-24T14:58:03 Europe/Berlin`) |
 | **Lists** | Report `truncated` honestly and return a continuation token; caps and client-side filters surface a `note` |
 | **Assumptions** | Anything assumed or repaired is flagged (`defaults_applied`, `selfHealed`, `valueNotes`, `checks_skipped`). Silence means nothing was touched |
 | **Verdicts** | `gam_diagnose_*` and `gam_check_pacing` ship the delivery figures they rest on, and `contradictions` when a failed check meets an item that is still serving |
@@ -367,7 +367,7 @@ Each skill has an `evals/` folder with test cases in the format `claude plugin e
 | `npm run typecheck` | TypeScript check |
 | `npm run dev` / `npm start` | Run the stdio server (tsx / built) |
 | `npx tsx scripts/smoke.ts <tool> '<json>'` | Call one tool against your live network |
-| `npm run sweep [-- --network <code>]` | Call every tool and `kind` against your network (read-only: 1 to 3 report jobs, 4 forecasts); fails on any unexpected error |
+| `npm run sweep [-- --network <code>]` | Call every tool (except `gam_submit_feedback`) and nearly every `kind` against your network (read-only: 1 to 3 report jobs, 4 forecasts); fails on any unexpected error |
 | `GAM_INTEGRATION=1 npm run test:integration` | Live REST canary (2 forecasts) |
 | `npm run pin-discovery` | Re-pin the REST discovery revision and regenerate the report catalog in `catalog/` |
 | `npm run extract-wsdl -- <Service>` | Write a WSDL type digest for a SOAP service to `catalog/wsdl/` |

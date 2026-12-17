@@ -4,7 +4,8 @@ vi.mock("../../src/gam/auth.js", () => ({
   getAccessToken: vi.fn(async () => "test-token"),
 }));
 // stubbed so tests don't depend on module-level cache warm-up order
-vi.mock("../../src/gam/network-meta.js", () => ({
+vi.mock("../../src/gam/network-meta.js", async (original) => ({
+  ...(await original<typeof import("../../src/gam/network-meta.js")>()),
   networkMeta: vi.fn(async () => ({ timeZoneId: "Europe/Berlin" })),
 }));
 
@@ -16,13 +17,6 @@ const { diagnoseLineItemTool, checkCreatives, summarizeTargeting, licaFlightEnde
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200 });
-}
-
-function soapResponse(method: string, inner: string): Response {
-  return new Response(
-    `<?xml version="1.0"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><${method}Response xmlns="ns"><rval>${inner}</rval></${method}Response></soap:Body></soap:Envelope>`,
-    { status: 200 },
-  );
 }
 
 const HEALTHY_LI = {
@@ -42,7 +36,7 @@ const HEALTHY_LI = {
   targeting: { inventoryTargeting: { targetedAdUnits: [{ adUnit: "networks/1111/adUnits/9" }] } },
 };
 
-// LICAs + creatives are REST since rev 20261203; the change log is still PQL (SOAP).
+// LICAs + creatives are REST since rev 20261203; the change log too since 20261215.
 const ACTIVE_LICA = {
   lineItemCreativeAssociations: [
     { name: "networks/1111/lineItems/42/creatives/77", creative: "networks/1111/creatives/77", status: "ACTIVE", sizes: [{ width: 300, height: 250, sizeType: "PIXEL" }] },
@@ -54,11 +48,11 @@ const CREATIVE_77 = {
 
 type Reply = unknown | Error;
 /** Routes by URL so the mock never depends on queue/enqueue order. An Error value rejects. */
-function route(r: { li: Reply; order: Reply; licas: Reply; creatives: Reply; pql: Reply }) {
+function route(r: { li: Reply; order: Reply; licas: Reply; creatives: Reply; changes: Reply }) {
   vi.mocked(fetch).mockImplementation(async (input) => {
     const u = String(input);
     const pick = (v: Reply) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v instanceof Response ? v : jsonResponse(v)));
-    if (u.includes("PublisherQueryLanguageService")) return pick(r.pql);
+    if (u.includes("/changeEvents")) return pick(r.changes);
     if (u.includes("/lineItems/42/creatives")) return pick(r.licas);
     if (u.includes("/1111/creatives")) return pick(r.creatives);
     if (u.includes("/orders/7")) return pick(r.order);
@@ -66,14 +60,13 @@ function route(r: { li: Reply; order: Reply; licas: Reply; creatives: Reply; pql
     throw new Error(`unexpected ${u}`);
   });
 }
-const PQL_EMPTY = soapResponse("select", "<columnTypes><labelName>Id</labelName></columnTypes>");
 
 describe("gam_diagnose_line_item", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
   afterEach(() => vi.unstubAllGlobals());
 
   it("healthy delivering item → HEALTHY with all core checks OK", async () => {
-    route({ li: HEALTHY_LI, order: { displayName: "Test Order", status: "APPROVED" }, licas: ACTIVE_LICA, creatives: CREATIVE_77, pql: PQL_EMPTY });
+    route({ li: HEALTHY_LI, order: { displayName: "Test Order", status: "APPROVED" }, licas: ACTIVE_LICA, creatives: CREATIVE_77, changes: {} });
 
     const result = (await diagnoseLineItemTool.handler({ line_item_id: "42" })) as {
       verdict: string;
@@ -100,11 +93,11 @@ describe("gam_diagnose_line_item", () => {
 
   it("paused item on a paused order with dead creatives → BROKEN, FAILs ordered before WARNs", async () => {
     route({
-      li: { ...HEALTHY_LI, status: "PAUSED", missingCreatives: true, startTime: "2999-06-01T00:00:00+01:00" },
+      li: { ...HEALTHY_LI, status: "PAUSED", missingCreatives: true, targeting: undefined },
       order: { displayName: "Test Order", status: "PAUSED" },
       licas: { lineItemCreativeAssociations: [{ creative: "networks/1111/creatives/77", status: "INACTIVE" }] },
       creatives: CREATIVE_77,
-      pql: soapResponse("select", ""),
+      changes: {},
     });
 
     const result = (await diagnoseLineItemTool.handler({ line_item_id: "42" })) as {
@@ -112,11 +105,33 @@ describe("gam_diagnose_line_item", () => {
       likely_causes: string[];
     };
     expect(result.verdict).toBe("BROKEN");
-    // FAILs (lifecycle PAUSED, order, creatives) must come before the WARN (future start)
+    // FAILs (lifecycle PAUSED, order, creatives) must come before the WARN (no targeting)
     expect(result.likely_causes[0]).toContain("PAUSED");
     expect(result.likely_causes.some((c) => c.includes("order"))).toBe(true);
     expect(result.likely_causes.some((c) => c.includes("inactive"))).toBe(true);
-    expect(result.likely_causes.at(-1)).toContain("not started"); // the WARN is last
+    expect(result.likely_causes.at(-1)).toContain("no targeting"); // the WARN is last
+  });
+
+  it("a flight that has not started yet is HEALTHY when nothing else is wrong", async () => {
+    route({
+      li: { ...HEALTHY_LI, status: "READY", startTime: "2998-01-01T00:00:00+01:00", stats: {}, deliveryIndicator: undefined },
+      order: { displayName: "Test Order", status: "APPROVED" },
+      licas: ACTIVE_LICA,
+      creatives: CREATIVE_77,
+      changes: {},
+    });
+
+    const result = (await diagnoseLineItemTool.handler({ line_item_id: "42" })) as {
+      verdict: string;
+      likely_causes: string[];
+      checks: Array<{ check: string; status: string; detail: string }>;
+    };
+    expect(result.verdict).toBe("HEALTHY");
+    expect(result.likely_causes).toEqual([]);
+    expect(result.checks.find((c) => c.check === "flight_window")).toMatchObject({
+      status: "INFO",
+      detail: "flight has not started yet — starts 2998-01-01", // the day in network time
+    });
   });
 
   it("COMPLETED item with a past flight is NOT broken (but is flagged if it finished short)", async () => {
@@ -125,7 +140,7 @@ describe("gam_diagnose_line_item", () => {
       order: { displayName: "Test Order", status: "APPROVED" },
       licas: ACTIVE_LICA,
       creatives: CREATIVE_77,
-      pql: soapResponse("select", ""),
+      changes: {},
     });
 
     const result = (await diagnoseLineItemTool.handler({ line_item_id: "42" })) as {
@@ -145,7 +160,7 @@ describe("gam_diagnose_line_item", () => {
       order: { displayName: "Test Order", status: "APPROVED" },
       licas: ACTIVE_LICA,
       creatives: new Error("creative service down"), // creative join fails
-      pql: new Error("pql down"), // change log fails
+      changes: new Error("change log down"), // change log fails
     });
 
     const result = (await diagnoseLineItemTool.handler({ line_item_id: "42" })) as {

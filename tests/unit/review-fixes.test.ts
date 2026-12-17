@@ -111,6 +111,8 @@ describe("diagnose verdict", () => {
   });
   it("a KNOWN zero still escalates an inferred FAIL to BROKEN", () => {
     expect(lineItemVerdict([fail("creatives")], [], 0).verdict).toBe("BROKEN");
+    // some delivery does not contradict a shortage for the rest of the goal
+    expect(lineItemVerdict([fail("inventory_contention")], [], 120_000)).toEqual({ verdict: "IMPAIRED", contradictions: [] });
   });
 });
 

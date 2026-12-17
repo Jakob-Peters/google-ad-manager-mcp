@@ -7,8 +7,7 @@ vi.mock("../../src/gam/auth.js", () => ({
 
 process.env.GOOGLE_AD_MANAGER_NETWORK_CODE = "1111";
 
-const { pqlQueryTool, changeHistoryTool } = await import("../../src/tools/pql.js");
-const { statementXml } = await import("../../src/gam/soap/statement.js");
+const { pqlQueryTool } = await import("../../src/tools/pql.js");
 
 function selectResponse(inner: string): Response {
   return new Response(
@@ -16,32 +15,6 @@ function selectResponse(inner: string): Response {
     { status: 200 },
   );
 }
-
-function networkJson(): Response {
-  return new Response(
-    JSON.stringify({ timeZone: "Europe/Berlin", effectiveRootAdUnit: "networks/1111/adUnits/42" }),
-    { status: 200 },
-  );
-}
-
-describe("statementXml — DateTimeValue binds", () => {
-  it("serializes a DateTime bind with date struct + timeZoneId", () => {
-    const xml = statementXml({
-      where: "ChangeDateTime >= :start",
-      values: { start: { dateTime: "2026-08-01T00:00:00", timeZoneId: "Europe/Berlin" } },
-    });
-    expect(xml).toContain(
-      '<value xsi:type="DateTimeValue"><value><date><year>2026</year><month>8</month><day>1</day></date>' +
-        "<hour>0</hour><minute>0</minute><second>0</second><timeZoneId>Europe/Berlin</timeZoneId></value></value>",
-    );
-  });
-
-  it("rejects malformed DateTime binds", () => {
-    expect(() =>
-      statementXml({ where: "a = :x", values: { x: { dateTime: "2026-08-01 00:00", timeZoneId: "UTC" } } }),
-    ).toThrow(/YYYY-MM-DDTHH:mm:ss/);
-  });
-});
 
 describe("gam_pql_query", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
@@ -171,96 +144,5 @@ describe("gam_pql_query", () => {
     const schema = z.object(pqlQueryTool.inputSchema as Record<string, z.ZodTypeAny>);
     expect(schema.safeParse({ table: "Change_History\n", columns: ["Id"] }).success).toBe(false);
     expect(schema.safeParse({ table: "Line_Item;DROP", columns: ["Id"] }).success).toBe(false);
-  });
-});
-
-describe("gam_change_history", () => {
-  beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
-  afterEach(() => vi.unstubAllGlobals());
-
-  const CHANGES =
-    "<columnTypes><labelName>Id</labelName></columnTypes>" +
-    "<rows>" +
-    '<values xsi:type="TextValue"><value>chg2</value></values>' +
-    '<values xsi:type="DateTimeValue"><value><date><year>2026</year><month>8</month><day>24</day></date><hour>10</hour><minute>0</minute><second>0</second><timeZoneId>Europe/Berlin</timeZoneId></value></values>' +
-    '<values xsi:type="TextValue"><value>LINE_ITEM</value></values>' +
-    '<values xsi:type="NumberValue"><value>555</value></values>' +
-    '<values xsi:type="TextValue"><value>UPDATE</value></values>' +
-    '<values xsi:type="NumberValue"><value>9</value></values>' +
-    "</rows>" +
-    "<rows>" +
-    '<values xsi:type="TextValue"><value>chg1</value></values>' +
-    '<values xsi:type="DateTimeValue"><value><date><year>2026</year><month>8</month><day>23</day></date><hour>9</hour><minute>0</minute><second>0</second><timeZoneId>Europe/Berlin</timeZoneId></value></values>' +
-    '<values xsi:type="TextValue"><value>ORDER</value></values>' +
-    '<values xsi:type="NumberValue"><value>777</value></values>' +
-    '<values xsi:type="TextValue"><value>CREATE</value></values>' +
-    '<values xsi:type="NumberValue"><value>9</value></values>' +
-    "</rows>";
-
-  const LI_NAMES =
-    "<columnTypes><labelName>Id</labelName></columnTypes>" +
-    '<rows><values xsi:type="NumberValue"><value>555</value></values><values xsi:type="TextValue"><value>Sky RON</value></values></rows>';
-
-  it("requires both bounds as DateTimeValue binds, resolves user + line-item names, pages by Id", async () => {
-    // route by URL: the REST user lookup (rev 20261203) and the PQL name lookup run concurrently
-    let selects = 0;
-    vi.mocked(fetch).mockImplementation(async (input) => {
-      const u = String(input);
-      if (u.includes("PublisherQueryLanguageService")) return selects++ === 0 ? selectResponse(CHANGES) : selectResponse(LI_NAMES);
-      if (u.includes("/users")) return new Response(JSON.stringify({ users: [{ name: "networks/1111/users/9", displayName: "Alice" }] }), { status: 200 });
-      return networkJson(); // networkMeta
-    });
-
-    const result = (await changeHistoryTool.handler({
-      start_date: "2026-08-20",
-      end_date: "2026-08-24",
-      before_id: "chg9",
-    })) as { changes: Array<Record<string, unknown>>; truncated: boolean };
-
-    const pqlBody = String((vi.mocked(fetch).mock.calls.find(([u]) => String(u).includes("PublisherQueryLanguageService"))![1] as RequestInit).body);
-    // Google's documented pattern: ORDER BY ChangeDateTime + keyset on Id
-    // (ORDER BY Id is refused live: PublisherQueryLanguageSyntaxError.UNPARSABLE)
-    expect(pqlBody).toContain("FROM Change_History WHERE ChangeDateTime &gt;= :startTime AND ChangeDateTime &lt;= :endTime AND Id &lt; :beforeId ORDER BY ChangeDateTime DESC");
-    expect(pqlBody).toContain('<value xsi:type="DateTimeValue">');
-    expect(pqlBody).toContain("<timeZoneId>Europe/Berlin</timeZoneId>");
-    // change ids are opaque strings (live-verified) — beforeId must bind as TextValue
-    expect(pqlBody).toContain('<values><key>beforeId</key><value xsi:type="TextValue"><value>chg9</value></value></values>');
-
-    expect(result.changes[0]).toMatchObject({
-      id: "chg2",
-      entityType: "LINE_ITEM",
-      entityId: "555",
-      entityName: "Sky RON",
-      operation: "UPDATE",
-      userId: "9",
-      userName: "Alice",
-    });
-    // ORDER has no PQL name table — stays id-only, still carries the user name
-    expect(result.changes[1]).toMatchObject({ entityType: "ORDER", entityId: "777", userName: "Alice" });
-    expect(result.changes[1]!.entityName).toBeUndefined();
-    expect(result.truncated).toBe(false);
-  });
-
-  it("overfetch signals more pages and hands back nextBeforeId; name-resolution failures never fail the listing", async () => {
-    // networkMeta is cached from the previous test — no network mock here
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(selectResponse(CHANGES))
-      .mockRejectedValueOnce(new Error("user lookup down"))
-      .mockRejectedValueOnce(new Error("pql down"));
-    const result = (await changeHistoryTool.handler({
-      start_date: "2026-08-20",
-      end_date: "2026-08-24",
-      limit: 1,
-    })) as { changes: Array<Record<string, unknown>>; truncated: boolean; nextBeforeId?: string };
-    expect(result.changes).toHaveLength(1);
-    expect(result.truncated).toBe(true);
-    expect(result.nextBeforeId).toBe("chg2");
-    expect(result.changes[0]!.userName).toBeUndefined(); // resolution failed, row survived
-  });
-
-  it("validates the date window", async () => {
-    await expect(
-      changeHistoryTool.handler({ start_date: "2026-08-24", end_date: "2026-08-20" }),
-    ).rejects.toThrow(/end_date/);
   });
 });

@@ -3,15 +3,14 @@ import { resolveNetwork } from "../config.js";
 import { restGet, restListAll, idFromResourceName } from "../gam/rest/client.js";
 import { cond } from "../gam/rest/filter.js";
 import { networkMeta } from "../gam/network-meta.js";
-import { pqlSelect } from "../gam/soap/pql.js";
 import { getAvailabilityForecastById } from "../gam/rest/forecast.js";
-import { toNum, capped, formatDateInZone } from "../gam/shape.js";
+import { toNum, capped, deliverySeriesDates, formatDateInZone } from "../gam/shape.js";
 import { creativeFlagMeaning } from "../gam/flags.js";
 import { fillDeliverySeries } from "../gam/delivery-series.js";
 import { deliveryRestrictions, deliverySettings, limitsOf, type RestDeliverySettings } from "../gam/line-item-settings.js";
 import { fetchLicas, fetchCreatives, type CreativeRow } from "./creatives-lica.js";
 import { computePacing, isProblemRow, PACING_FIELDS, type PacingRow } from "./pacing.js";
-import { resolveUserNames } from "./pql.js";
+import { listChanges } from "./change-history.js";
 import { defineTool, networkCodeInput } from "./registry.js";
 
 /**
@@ -104,7 +103,8 @@ export function lineItemVerdict(
         : "HEALTHY";
   const contradictions =
     definitive.length === 0 && soft.length > 0 && (servingNow || unknown)
-      ? soft.map((c) =>
+      ? // delivering some impressions does not contradict a shortage for the rest of the goal
+        soft.filter((c) => unknown || c.check !== "inventory_contention").map((c) =>
           unknown
             ? `check '${c.check}' failed (${c.detail}) but GAM returned no 7-day delivery series, so whether it is still ` +
               `serving is unknown — capped at IMPAIRED, verify with a report before escalating`
@@ -131,12 +131,13 @@ function checkLifecycle(li: RestLineItemFull): Check {
   return { check: "lifecycle", status: "WARN", detail: `unrecognized status ${status}` };
 }
 
-function checkFlight(li: RestLineItemFull, now: Date): Check {
+function checkFlight(li: RestLineItemFull, now: Date, timeZoneId: string): Check {
   const unlimited = li.endTimeUnlimited || li.endTime?.startsWith("9999-");
   const start = li.startTime ? Date.parse(li.startTime) : undefined;
   const end = !unlimited && li.endTime ? Date.parse(li.endTime) : undefined;
+  const day = (ms: number) => formatDateInZone(new Date(ms), timeZoneId);
   if (start !== undefined && start > now.getTime()) {
-    return { check: "flight_window", status: "WARN", detail: `flight has not started yet — starts ${li.startTime}` };
+    return { check: "flight_window", status: "INFO", detail: `flight has not started yet — starts ${day(start)}` };
   }
   if (end !== undefined && end < now.getTime()) {
     // a finished/archived item's past end date is its normal state, not a defect
@@ -144,7 +145,7 @@ function checkFlight(li: RestLineItemFull, now: Date): Check {
     return {
       check: "flight_window",
       status: expectedToBeOver ? "INFO" : "FAIL",
-      detail: `flight ended ${li.endTime}`,
+      detail: `flight ended ${day(end)}`,
     };
   }
   return {
@@ -154,8 +155,8 @@ function checkFlight(li: RestLineItemFull, now: Date): Check {
       li.startTime === undefined && end === undefined && !unlimited
         ? "no flight dates set"
         : unlimited
-          ? `in flight since ${li.startTime ?? "(no start)"} (no end date)`
-          : `in flight ${li.startTime ?? "(no start)"} → ${li.endTime ?? "(no end)"}`,
+          ? `in flight since ${start === undefined ? "(no start)" : day(start)} (no end date)`
+          : `in flight ${start === undefined ? "(no start)" : day(start)} → ${end === undefined ? "(no end)" : day(end)}`,
   };
 }
 
@@ -394,35 +395,19 @@ export function licaFlightEnded(endTime: string | undefined, now: Date): boolean
 async function recentChanges(networkCode: string, entityType: "LINE_ITEM" | "ORDER", id: string, timeZoneId: string, now: Date): Promise<Check> {
   const level = entityType === "ORDER" ? "order-level " : "";
   try {
-    const { rows } = await pqlSelect({
-      selectText: "SELECT Id, ChangeDateTime, Operation, UserId FROM Change_History",
-      statement: {
-        where: "ChangeDateTime >= :start AND ChangeDateTime <= :end AND EntityType = :et AND EntityId = :id",
-        values: {
-          // today plus the 6 prior local days = a 7-calendar-day window
-          start: { dateTime: `${formatDateInZone(new Date(now.getTime() - 6 * 86_400_000), timeZoneId)}T00:00:00`, timeZoneId },
-          end: { dateTime: `${formatDateInZone(now, timeZoneId)}T23:59:59`, timeZoneId },
-          et: entityType,
-          id: Number(id),
-        },
-        orderBy: "ChangeDateTime DESC",
-        limit: 10,
-      },
-      networkCode,
+    const { changes, hasMore } = await listChanges(networkCode, {
+      // today plus the 6 prior local days = a 7-calendar-day window
+      startDate: deliverySeriesDates(now, timeZoneId, 6)[0]!,
+      endDate: formatDateInZone(now, timeZoneId),
+      timeZoneId, entityType, entityId: id, limit: 10,
     });
-    if (rows.length === 0) return { check: "recent_changes", status: "INFO", detail: `no ${level}changes in the last 7 days` };
-    const userIds = [...new Set(rows.map((r) => String(r[3] ?? "")).filter(Boolean))];
-    const names = await resolveUserNames(networkCode, userIds).catch(() => new Map<string, string>());
-    const entries = rows.map((r) => ({
-      time: r[1],
-      operation: r[2],
-      user: names.get(String(r[3] ?? "")) ?? String(r[3] ?? "unknown"),
-    }));
+    if (changes.length === 0) return { check: "recent_changes", status: "INFO", detail: `no ${level}changes in the last 7 days` };
+    const entries = changes.map((c) => ({ time: c.changeTime, operation: c.operation, user: c.userName ?? c.userId ?? "unknown" }));
     return {
       check: "recent_changes",
       status: "INFO",
-      detail: `${rows.length === 10 ? "10+" : rows.length} ${level}change(s) in the last 7 days — latest by ${entries[0]!.user} at ${entries[0]!.time}`,
-      data: { truncated: rows.length === 10, entries },
+      detail: `${hasMore ? "10+" : changes.length} ${level}change(s) in the last 7 days — latest by ${entries[0]!.user} at ${entries[0]!.time}`,
+      data: { truncated: hasMore, entries },
     };
   } catch (error) {
     return { check: "recent_changes", status: "SKIPPED", detail: `change log unavailable (${error instanceof Error ? error.message : "error"})` };
@@ -454,7 +439,7 @@ async function contentionCheck(networkCode: string, lineItemId: string, li: Rest
       return {
         check: "inventory_contention",
         status: "FAIL",
-        detail: `insufficient inventory — ${available} units available vs ${remaining} still needed (see contending line items)`,
+        detail: `insufficient inventory — ${available} units available vs ${remaining} still needed (matchedUnits close to available: narrow targeting or little traffic; far above it: other line items hold it, see contendingLineItems)`,
         data,
       };
     }
@@ -477,7 +462,7 @@ export const diagnoseLineItemTool = defineTool({
     "targeting presence, pacing verdict (with the daily rate needed vs recent), delivery settings that hold it back (frequency caps, day parts, limits, roadblocking), and who changed it in the last 7 days. Pass include_forecast=true to " +
     "also run an inventory/contention forecast (costs forecast quota; READY/DELIVERING/DELIVERY_EXTENDED items only). " +
     "OUTPUT: verdict (BROKEN = a cannot-serve blocker (lifecycle/order state), or failed checks with no delivery in the " +
-    "last 7 days; IMPAIRED = warnings, or failed checks contradicted by recent delivery — see contradictions; HEALTHY) " +
+    "last 7 days; IMPAIRED = warnings, or failed checks contradicted by recent delivery — see contradictions; HEALTHY, also when the flight has not started yet) " +
     "+ delivered (lifetime, last 7 days, dated dailyDelivery) + likely_causes + per-check detail + checks_skipped " +
     "when sub-lookups failed. " +
     "WHEN TO USE: any 'line item X is not serving / under-delivering, why?' question. For deeper follow-ups use " +
@@ -527,7 +512,7 @@ export const diagnoseLineItemTool = defineTool({
       });
     }
 
-    const checks: Check[] = [checkLifecycle(li), checkFlight(li, now)];
+    const checks: Check[] = [checkLifecycle(li), checkFlight(li, now, meta.timeZoneId)];
     checks.push(
       orderId
         ? checkOrder(order)
@@ -564,7 +549,7 @@ export const diagnoseLineItemTool = defineTool({
       lifetimeDelivered: pacing.delivered,
       deliveredLast7Days: deliveredLast7Days ?? null,
       ...(deliveredLast7Days === undefined
-        ? { deliveredLast7DaysNote: "no 7-day delivery series: GAM sent none and a report could not fill it; recent delivery is unknown, not zero" }
+        ? { deliveredLast7DaysNote: pacing.delivered === 0 ? "nothing delivered yet" : "no 7-day delivery series: GAM sent none and a report could not fill it; recent delivery is unknown, not zero" }
         : {}),
       // dated, newest last, ending yesterday in network time
       dailyDelivery: recent,
@@ -665,20 +650,12 @@ export const diagnoseOrderTool = defineTool({
               : `no line items are actively pacing (${JSON.stringify(summary)})`,
           data: summary,
         });
-      } else if (underDelivered > 0) {
-        checks.push({
-          check: "line_items",
-          status: "WARN",
-          detail: `${underDelivered} of ${pacingRows.length} line item(s) finished BELOW goal (UNDER_DELIVERED)`,
-          data: summary,
-        });
-      } else if (behindish > 0) {
-        checks.push({
-          check: "line_items",
-          status: "WARN",
-          detail: `${behindish} of ${pacingRows.length} line item(s) BEHIND or AT_RISK`,
-          data: summary,
-        });
+      } else if (behindish + underDelivered > 0) {
+        const found = [
+          ...(behindish > 0 ? [`${behindish} BEHIND or AT_RISK`] : []),
+          ...(underDelivered > 0 ? [`${underDelivered} finished BELOW goal (UNDER_DELIVERED)`] : []),
+        ];
+        checks.push({ check: "line_items", status: "WARN", detail: `of ${pacingRows.length} line item(s): ${found.join(", ")}`, data: summary });
       } else {
         checks.push({ check: "line_items", status: "OK", detail: `${pacingRows.length} line item(s), none behind pace`, data: summary });
       }

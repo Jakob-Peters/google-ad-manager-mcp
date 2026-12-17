@@ -27,9 +27,7 @@ export async function namesIn(text: string, networkCode: string): Promise<Map<st
   }
   const names = new Map<string, string>();
   const lookups = [...wanted].map(async ([collection, set]) => {
-    // a key or value may have only the name used in the ad tag
-    const fields = collection.startsWith("customTargeting") ? "name,displayName,adTagName" : "name,displayName";
-    for (const o of await listNamed(networkCode, collection, [...set], fields)) {
+    for (const o of await listNamed(networkCode, collection, [...set])) {
       const name = o.displayName || o.adTagName;
       if (o.name && name) names.set(o.name, name);
     }

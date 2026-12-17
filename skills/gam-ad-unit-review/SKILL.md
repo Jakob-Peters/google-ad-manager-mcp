@@ -22,14 +22,14 @@ This is a configuration review with just enough performance data to judge it. Fo
 
 ### 1. Locate the branch
 "Largest" or "biggest" means by revenue unless the user says traffic: rank level-1 units (or the profile's site mapping) by `REVENUE`, and name the runner-up by traffic if it differs, in one line.
-`gam_ad_unit_tree search: <name or code>` (or `parent_ad_unit_id`) with `status: ACTIVE`. List the children with ids, codes and paths. Note naming consistency (mixed conventions, duplicated codes, units at the wrong level). Split web, app and video units by path and name (video sizes carry a `v`). Use `include_special_only: true` to list explicitly targeted units.
+`gam_ad_unit_tree search: <name or code>` (or `parent_ad_unit_id`) with `status: ACTIVE`, and once more with `status: INACTIVE` (for placements that still hold them, step 4). List the children with ids, codes and paths. Note naming consistency (mixed conventions, duplicated codes, units at the wrong level). Split web, app and video units by path and name (video sizes carry a `v`). Use `include_special_only: true` to list explicitly targeted units.
 
 ### 2. Read the configuration
 `gam_get_ad_unit` for each unit in scope (up to ~30; for larger branches run step 3 first, take the units with the most requests and say how many were skipped). Collect: sizes, `explicitlyTargeted`, frequency caps, labels (`gam_labels` to decode competitive exclusions), placements (`include_placements: true`), AdSense setting.
 
 ### 3. Pull delivery (three reports)
 - Report A: `AD_UNIT_ID`, `AD_UNIT_NAME` with `AD_REQUESTS`, `IMPRESSIONS`, `FILL_RATE`, `UNFILLED_IMPRESSIONS`, `REVENUE`, `ACTIVE_VIEW_VIEWABLE_IMPRESSIONS`, `ACTIVE_VIEW_MEASURABLE_IMPRESSIONS`, network-wide, no `DATE`, `max_rows: 10000` (the maximum), sorted by `AD_REQUESTS`: it gives the branch's units and the class medians in step 4.
-- Report B: `AD_UNIT_NAME` x `RENDERED_CREATIVE_SIZE` with `IMPRESSIONS`, `REVENUE`, `where AD_UNIT_ID_ALL_LEVEL IN [branch id]` (this pair rejects `AD_REQUESTS`). Responsive and fluid creatives produce a long tail of one-off viewport sizes (tens of thousands of rows on a big site): `sort` by `IMPRESSIONS` with `max_rows: 10000`, and treat sizes under ~1% of a unit's impressions as noise. A 1x1 render is usually header bidding or native, not a misconfigured size. Video renders as "Video/Overlay", so video sizes cannot be compared.
+- Report B: `AD_UNIT_ID`, `AD_UNIT_NAME` x `RENDERED_CREATIVE_SIZE` with `IMPRESSIONS`, `REVENUE`, `where AD_UNIT_ID_ALL_LEVEL IN [branch id]` (this pair rejects `AD_REQUESTS`). Responsive and fluid creatives produce a long tail of one-off viewport sizes (tens of thousands of rows on a big site): `sort` by `IMPRESSIONS` with `max_rows: 10000`, and treat sizes under ~1% of a unit's impressions as noise. A 1x1 render is usually header bidding or native, not a misconfigured size. Video renders as "Video/Overlay", so video sizes cannot be compared.
 - Report C: `DATE` x `AD_UNIT_ID`, `AD_UNIT_NAME` with `AD_REQUESTS`, `IMPRESSIONS`, `REVENUE` for the branch. A unit that stopped mid-window looks normal in A.
 Check names with `gam_report_metadata report_type: HISTORICAL` first; if a dimension is rejected, use its suggestion.
 
@@ -41,9 +41,9 @@ Check names with `gam_report_metadata report_type: HISTORICAL` first; if a dimen
   1. `explicitlyTargeted`? Only line items naming it can serve: by design.
   2. Frequency cap or a label that blocks demand? Intended.
   3. Within its class norm? Not a finding.
-  4. Otherwise a genuine finding: check sizes, `gam_pricing_rules` covering the unit (a floor above market clears nothing; `full_inventory: true` lists every covered unit), and `gam_change_history entity_type: AD_UNIT` for the window.
+  4. Otherwise a genuine finding: check sizes, `gam_pricing_rules` covering the unit (a floor above market clears nothing; `full_inventory: true` lists every covered unit), and `gam_change_history entity_type: AD_UNIT` for the window (match `entityId` with the branch's ids: rows name only the unit, and sites share unit names; while `truncated`, go on with `before_id`).
 - **Dead and stray units**: active units with no requests in the window (candidates to archive); `gam_suggested_ad_units` under this branch (no filter: match its ids in `existingPathAdUnitIds`; requests for undefined codes; impressions roll up to the parent, so this is an attribution defect, not lost revenue).
-- **Placements**: units in no placement can be missed by placement-targeted campaigns; placements that include inactive units.
+- **Placements**: units in no placement can be missed by placement-targeted campaigns; placements that include inactive units (`gam_get_ad_unit` with `include_placements: true` on the inactive ids).
 - **Viewability** per unit (Σviewable ÷ Σmeasurable) against the profile target; mark units with no measurable impressions as "not measured", never 0%.
 
 ### 5. Output
