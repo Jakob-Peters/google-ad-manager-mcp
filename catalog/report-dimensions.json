@@ -897,7 +897,7 @@
  },
  {
   "name": "DEVICE",
-  "description": "Deprecated: Use `DEVICE_MANUFACTURER_ID` and `DEVICE_MODEL_ID` instead. The device on which an ad was served. Corresponds to \"Device value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM`"
+  "description": "The device on which an ad was served. Corresponds to \"Device value\" in the Ad Manager UI (when showing API fields). Compatible with the following report types: `HISTORICAL` Data format: `ENUM`"
  },
  {
   "name": "DEVICE_CATEGORY",
@@ -925,7 +925,7 @@
  },
  {
   "name": "DEVICE_NAME",
-  "description": "Deprecated: Use `DEVICE_MANUFACTURER_NAME` and `DEVICE_MODEL_NAME` instead. The localized name of the device on which an ad was served. Corresponds to \"Device\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
+  "description": "The localized name of the device on which an ad was served. Corresponds to \"Device\" in the Ad Manager UI. Compatible with the following report types: `HISTORICAL` Data format: `STRING`"
  },
  {
   "name": "DSP_SEAT_ID",

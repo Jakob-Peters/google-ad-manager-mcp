@@ -31,16 +31,16 @@ Every write, including a rollback, takes the same path:
 | A | `gam_write_plan` | Read the object from GAM. |
 | B | `gam_write_plan` | Store that snapshot in the log. |
 | C | `gam_write_plan` | Build the draft: the object as it will be. Unknown, output-only and immutable fields, bad enum values and missing required fields are rejected here, before anything runs. |
-| D | `gam_write_plan` | Return a field-by-field diff and a `planId`. Nothing but reads has been sent. |
+| D | `gam_write_plan` | Return a field-by-field diff and a `planId`. Nothing but reads has been sent. The `summary` and the dialog show names next to ids (`"Acme" (ID: 123)`) for everything GAM can name; `diff` keeps the raw resource names. |
 | E | `gam_write_apply` | The **user** confirms the diff in their client's own dialog (MCP elicitation, up to 5 minutes). Clients that cannot ask are refused; a write never assumes yes. If the client cancels the call while the dialog is open, a late answer is refused. With `GAM_WRITE_CONFIRM=none` (never on production) the agent asks in the chat instead. |
 | F | `gam_write_apply` | Re-read the object; if anything changed since the snapshot, stop. Otherwise send only the planned fields (`updateMask`). |
-| G | `gam_write_apply` | Read back, check every planned field holds what was sent and nothing else changed (output-only fields nested in the object, such as a VAST creative's regenerated preview URL, are ignored), and log before, after and the verification. Returns a `changeId` and `report`: by default a table of **every** field that changed, before and after, with what GAM set by itself marked as not planned (`GAM_WRITE_REPORT` can limit it to the planned fields or to the outcome; failed, partial and unverified writes are always reported in full). The client is told to show what it gets whole. If every call went through but the read-back fails, the change is still logged, as `unverified`. |
+| G | `gam_write_apply` | Read back, check every planned field holds what was sent and nothing else changed (output-only fields nested in the object, such as a VAST creative's regenerated preview URL, are ignored), and log before, after and the verification. Returns a `changeId`, `objects` (every object touched: `resourceName`, its name and id in `object` when GAM can name it, and its own `changeId`) and `report`: by default a table of **every** field that changed, before and after, with what GAM set by itself marked as not planned (`GAM_WRITE_REPORT` can limit it to the planned fields or to the outcome; failed, partial and unverified writes are always reported in full). The client is told to show what it gets whole. If every call went through but the read-back fails, the change is still logged, as `unverified`. |
 
-A write GAM refuses is logged as `failed` (nothing changed); one that stops half-way (e.g. the rename before an archive went through, the archive did not) is logged as `partial` and can be reverted. A write is never resent after a timeout or a 5xx, since GAM may have applied it: it is logged as `unknown`, and the error says to check GAM before planning it again (only quota refusals, which GAM did not process, are retried). Plans expire after 15 minutes and apply once. `gam_write_log` lists plans and changes; GAM's own record is `gam_change_history`.
+A write GAM refuses is logged as `failed` (nothing changed); one that stops half-way (e.g. the rename before an archive went through, the archive did not) is logged as `partial` and can be reverted. A write is never resent after a timeout or a 5xx, since GAM may have applied it: it is logged as `unknown`, and the error says to check GAM before planning it again (only quota refusals, which GAM did not process, are retried). Plans expire after 15 minutes and apply once. `gam_write_log` lists plans and changes, short by default (`object` filters by id, resource name or name, `full: true` adds the snapshots, reports, warnings and calls, `truncated` says when older rows were left out); GAM's own record is `gam_change_history`.
 
 ### Updates
 
-`fields` holds only what changes. Objects are **merged** into the current value, so `{targeting: {geoTargeting: {...}}}` adds a geo and keeps the ad units; `null` removes a key. Lists (`frequencyCaps`, `targetedAdUnits`, `appliedLabels`) are replaced whole. The diff always shows the full resulting value.
+`fields` holds only what changes. Objects are **merged** into the current value, so `{targeting: {geoTargeting: {...}}}` sets the geos and keeps the ad units; `null` removes a key. Lists (`frequencyCaps`, `targetedAdUnits`, `targetedGeos`, `appliedLabels`) are replaced whole. The diff always shows the full resulting value.
 
 ### Actions
 
@@ -88,7 +88,7 @@ Apply creates the order, then the line items; if one still fails, what was creat
 
 ## Batches
 
-`entity: "batch"`, `fields: {items: [{entity, operation, id?, fields?, options?}, …]}` (1 to 25 items) plans several single writes together: each item gets every check it would get alone, the user confirms them in one dialog, and they apply in order. The first refusal stops the rest; the report says which were applied and which were not. Each applied item is logged as its own change, so it is undone one by one (newest first).
+`entity: "batch"`, `fields: {items: [{entity, operation, id?, fields?, options?}, …]}` (1 to 25 items) plans several single writes together: each item gets every check it would get alone, the user confirms them in one dialog, and they apply in order. The first refusal stops the rest; the report says which were applied and which were not. Each applied item is logged as its own change, so it is undone one by one (newest first), by the change ids in `objects`; the batch's own id cannot be reverted.
 
 ## Creatives
 
@@ -133,7 +133,7 @@ Apply creates the order, then the line items; if one still fails, what was creat
 | `ad_review` | ad review center ad | built, **not verified**: the test network answers 500 (it serves no ads to review) |
 | `extras` | creative wrapper, suggested ad unit, partner | built, **not verified**: wrappers and suggestions are missing on test networks; partners cannot be created through the API, and the test network has none |
 
-Every write method in the REST API (rev 20261210) is covered. Most objects outside `campaign`, `key_values`, `creatives`, `deals` and `ad_review`, and native styles and creative sets, are generated from the discovery document: create, patch and every batch action the resource offers, with the inverse each action has. A one-way action (`enable_target_cpm`) is undone by setting back the fields it changed.
+Every write method in the REST API (rev 20261215) is covered. Most objects outside `campaign`, `key_values`, `creatives`, `deals` and `ad_review`, and native styles and creative sets, are generated from the discovery document: create, patch and every batch action the resource offers, with the inverse each action has. A one-way action (`enable_target_cpm`) is undone by setting back the fields it changed.
 
 ## Limits found
 

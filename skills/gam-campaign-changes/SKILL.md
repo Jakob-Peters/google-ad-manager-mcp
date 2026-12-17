@@ -21,9 +21,9 @@ When a request's type and its text disagree (a "creative switch" whose notes ask
 | Extend or move dates | `targetEndTime` (`endTime` is output only: GAM derives it); `startTime` only before it starts | A start in the past is refused. |
 | Goal or budget | `goal.units` (objects merge: `{goal: {units: "600000"}}` keeps the rest) | Forecast first on guaranteed items. |
 | Rate | `rate: {currencyCode, units, nanos}` | |
-| Add geo or key-values | `targeting: {geoTargeting: {…}}` merges and keeps the ad units | |
+| Add geo or key-values | `targeting: {geoTargeting: {targetedGeos: ["networks/<code>/geoTargets/<id>"]}}` keeps the ad units, but `targetedGeos` is a list: send the current places plus the new one. The same goes for key-values (`customTargetingClauses`, shape in gam-booking) | Ids from `gam_geo_lookup`. |
 | Ad units | `targeting.inventoryTargeting.targetedAdUnits` is a list: send the whole new list | |
-| Frequency caps | `frequencyCaps` is a list: send all caps, `[]` removes them | |
+| Frequency caps | `frequencyCaps: [{maxImpressions: "2", timeAmount: "1", timeUnit: "DAY"}]` is a list: send all caps, `[]` removes them | |
 | Delivery: pacing, rotation, display creatives, day parts, limits, extension | `deliveryRateType`, `creativeRotationType`, `roadblockingType`, `targeting.dayPartTargeting`, `secondaryGoals`, `autoExtensionDays`: values in gam-booking | Read the current ones in `gam_get_line_item` `deliverySettings`. A Sponsorship's `goal.units` is a percentage. |
 | No delivery on certain dates (blackout) | `targeting.dateTimeRangeTargeting`: the periods it SHOULD run, see gam-booking | Extending the line item later means extending the last range too, or it stops there. |
 | Sizes | `creativePlaceholders`: the whole list | Attached creatives must still fit. Add a size only when the targeted ad units accept it (`gam_ad_unit_tree size:`). |
@@ -43,11 +43,11 @@ When a request's type and its text disagree (a "creative switch" whose notes ask
 
 ## Creatives
 - **The order or line item cannot be found** (a creative switch or change for a campaign that is not in GAM): say so, show what you searched (name, advertiser, dates), and stop. Never create a new order to have something to change.
-- **Swap**: a new file first becomes a creative (`entity: creative`, `fields: {displayName, advertiser, size, imageCreative: {primaryImageAsset: {file}, destinationUrl}}`, the old creative's advertiser and click-through from `gam_find_creatives` or `gam_line_item_creatives`); then attach it (`entity: line_item_creative`, `fields: {lineItem, creative}`), then `deactivate` the old attachment (id `"<line item id>/<creative id>"`). Deactivate rather than delete an attachment that served, so its history stays.
+- **Swap**: a new file first becomes a creative (`entity: creative`, `fields: {displayName, advertiser, size, imageCreative: {primaryImageAsset: {file}, destinationUrl}}`, the old creative's advertiser and click-through from `gam_find_creatives` or `gam_line_item_creatives`); its id is in the answer (`objects`). Then one batch, so one confirmation: attach it (`entity: line_item_creative`, `fields: {lineItem, creative}`) and `deactivate` the old attachment (id `"<line item id>/<creative id>"`). No name given: follow the old creative's. With the same size and click-through, the plan warns of a possible copy: check that the file really is new. Deactivate rather than delete an attachment that served, so its history stays.
 - **Add creatives to a booking**: check each file against the line item's placeholders before uploading (the attach plan names the sizes that fit). A file that fits none: ask whether to add the size; do not upload it first (an uploaded creative cannot be deleted, only left unattached). The click-through must be the real landing page: GAM refuses example domains.
 - **Reuse**: a creative can be attached to any line item of the same advertiser whose sizes it fits; `gam_find_creatives` by advertiser.
 - **Per-attachment overrides**: an attachment can carry its own dates and sizes.
 - Creative activate/deactivate needs the network feature `ACTIVATE_AND_DEACTIVATE_CREATIVES`; without it, work on the attachments.
 
 ## Output
-Current state, the plan (diff) with the forecast where relevant, the full apply report, then the line item or order as it is now: status, dates, goal, targeting summary, creatives. If the change left it not serving (paused, released, no active creatives), say so in the first line.
+Current state, the plan (diff) with the forecast where relevant, the apply report as the server returns it (gam-write-change, step 4), then the line item or order as it is now: status, dates, goal, targeting summary, creatives. If the change left it not serving (paused, released, no active creatives), say so in the first line.

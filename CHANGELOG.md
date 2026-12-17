@@ -2,6 +2,25 @@
 
 Changes to the tools, their inputs and outputs, and their behaviour.
 
+## 1.3.0 — 2026-12-17
+
+### Added
+- Names next to ids: the plan `summary`, the confirmation dialog and the change report show `"Acme" (ID: 123)` instead of `networks/…/companies/123`, for every object GAM can name. `diff`, the stored log and undo keep the raw resource names. A name that cannot be read leaves the resource name as it was.
+- `gam_write_apply` returns `objects`: every object the write touched, with its resource name, its name and id (`object`, when GAM can name it) and its change id. After a batch, the new ids had to be looked up in the log.
+- `gam_write_log`: `object` (only entries about one object, by id, resource name or part of its name) and `full`.
+- With `GAM_WRITE_LOG=off`, the plan and the dialog say that undo is possible only until the server stops (not for a delete, which cannot be undone).
+
+### Changed
+- `gam_write_log` returns short rows by default: what was done, to which object, the `diff` (for a create or a batch only the field names, as `fields`) and `verified`. `before`, `after`, `draft`, `report`, `changes`, `calls`, `warnings` and `verification` come with `full: true`. `total` counts every matching entry (it was the number of rows returned), and `truncated` says when older ones were left out.
+- REST catalog pinned to revision **20261215**: the report dimensions `DEVICE` and `DEVICE_NAME` are no longer deprecated; the Cloud Media CDN security policy is.
+- Skills: frequency cap and geo shapes and a one-dialog creative swap (`gam-campaign-changes`), "all inventory" (`gam-booking`), undoing edits to an object created the same day and reports the server does not return (`gam-write-change`), the inventory filter on every report (the review, audit, breakage and status skills), paid revenue and quick looks (`gam-domain-audit`), buyers against floors (`gam-pricing-and-demand-review`), the pacing tolerance (`gam-status-report`).
+
+### Fixed
+- After a batch, the answer said to undo it with the batch's own id, which is refused. It now says to use each change id, the last one first.
+- A batch whose first write was half applied, or got no answer from GAM, is logged as `partial`. It was logged as `failed`, and the answer said nothing had changed.
+- The log entry of an undone booking lists its line items.
+- `gam-campaign-changes` said that adding a place keeps the existing ones. The list is replaced, so the skill now sends the current places too.
+
 ## 1.2.1 — 2026-12-16
 
 ### Security

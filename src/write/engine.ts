@@ -329,15 +329,15 @@ export async function plan(input: PlanInput): Promise<Plan> {
       const sameSize = Number(s?.width) === Number(size?.width) && Number(s?.height) === Number(size?.height);
       return sameSize && (c.displayName === fields.displayName || (url !== undefined && JSON.stringify(c).includes(url)));
     });
-    if (twins.length) findings.warnings.push(`Possible copy of an existing creative of this advertiser (same size, same name or click-through): ${twins.slice(0, 3).map((c) => `${c.name} ("${String(c.displayName ?? "")}")`).join(", ")}. Reuse it unless this is a new file.`);
+    if (twins.length) findings.warnings.push(`Possible copy of an existing creative of this advertiser (same size, same name or click-through): ${twins.slice(0, 3).map((c) => `${c.name} (${JSON.stringify(c.displayName ?? "")})`).join(", ")}. Reuse it unless this is a new file.`);
   }
   if (findings.problems.length) throw new Error(`Cannot ${input.operation} ${entity.label}: ${findings.problems.join("; ")}.`);
   // a delete has no field changes to show: say what goes, and what goes with it
   if (input.operation === "delete" && before) {
-    findings.warnings.push(`${resourceName} ("${String(before.displayName ?? "")}") will be DELETED for good; it cannot be restored (its last state stays in the write log).`);
+    findings.warnings.push(`${resourceName} (${JSON.stringify(before.displayName ?? "")}) will be DELETED for good; it cannot be restored (its last state stays in the write log).`);
     if (entity.key === "order") {
       const { items: lis, exhausted } = await restListAll<{ name: string; displayName?: string }>(`networks/${input.networkCode}/lineItems`, input.networkCode, "lineItems", { filter: `order = "${resourceName}"`, maxItems: 1000 });
-      if (lis.length) findings.warnings.push(`Its ${exhausted ? "" : "first "}${lis.length} line item(s) go with it: ${lis.map((l) => `${l.name} ("${l.displayName ?? ""}")`).join(", ")}.`);
+      if (lis.length) findings.warnings.push(`Its ${exhausted ? "" : "first "}${lis.length} line item(s) go with it: ${lis.map((l) => `${l.name} (${JSON.stringify(l.displayName ?? "")})`).join(", ")}.`);
     }
   }
   // an update is judged on the merged result: a partial targeting change keeps the sandbox ad unit
@@ -369,7 +369,7 @@ export type Confirm = (summary: string) => Promise<boolean>;
 export function summarize(p: Plan): string {
   const head = `${p.operation.toUpperCase()} ${p.entity} ${p.resourceName ?? "(new)"} on network ${p.networkCode}`;
   const lines = p.diff.map((c) => `  ${c.field}: ${JSON.stringify(c.before) ?? "—"} → ${JSON.stringify(c.after)}`);
-  const warn = (p.warnings ?? []).map((w) => `  ⚠ ${w}`);
+  const warn = (p.warnings ?? []).map((w) => `  ⚠ ${w.replace(/\s*\n\s*/g, " ")}`);
   return [head, ...(lines.length ? lines : ["  (no field changes)"]), ...(warn.length ? ["WARNINGS:", ...warn] : []), `${p.calls.length} API call(s). Plan ${p.id}.`].join("\n");
 }
 
@@ -395,13 +395,14 @@ async function applyPlan(planId: string, confirm: Confirm): Promise<LogRecord> {
   }
   if (p.entity === "booking" && p.operation === "delete") {
     for (const call of p.calls) await restPost(call.path, p.networkCode, call.body);
+    const lineItems = p.diff.filter((d) => d.field.startsWith("lineItems")).map((d) => String(d.before));
     const gone = await read(String(p.resourceName), p.networkCode).then(() => false, (e: unknown) => /404|NOT_FOUND/.test(String(e)));
     const deleted: LogRecord = {
       kind: "change", id: newId("chg"), at: new Date().toISOString(), planId, entity: "booking", operation: "delete",
-      networkCode: p.networkCode, resourceName: p.resourceName ?? null, before: null, after: null, diff: [],
+      networkCode: p.networkCode, resourceName: p.resourceName ?? null, lineItems, before: null, after: null, diff: [],
       report: [
         `${String(p.resourceName)}: ${gone ? "DELETED (reads 404 now)" : "delete sent, but it still reads back"}`,
-        ...p.diff.filter((d) => d.field.startsWith("lineItems")).map((d) => `${String(d.before)}: deleted with the order`),
+        ...lineItems.map((li) => `${li}: deleted with the order`),
       ].join("\n"),
       verification: { matched: gone, mismatches: gone ? [] : [{ field: "(order)", before: "deleted", after: "still there" }], unexpected: [] },
       ...(p.revertOf ? { revertOf: p.revertOf } : {}),
@@ -658,8 +659,9 @@ export async function planRevert(changeId: string): Promise<Plan> {
   return undo(inverse);
 }
 
-export function recent(limit: number): LogRecord[] {
-  return readAll().slice(-limit).reverse();
+/** The whole log, newest first. */
+export function recent(): LogRecord[] {
+  return readAll().reverse();
 }
 
 /**
@@ -704,10 +706,13 @@ async function applyBatch(p: LogRecord & Plan, confirm: Confirm): Promise<LogRec
     try {
       done.push(await applyPlan(id, async () => true)); // confirmed above, as one
     } catch (e) {
+      // the item that stopped the batch may have landed in part, or GAM did not answer: then it counts
+      const stopped = readAll().find((r) => r.kind === "change" && r.planId === id && (r.status === "partial" || r.status === "unknown"));
+      const members = [...done, ...(stopped ? [stopped] : [])].map((d) => d.id);
       const change: LogRecord = {
         kind: "change", id: newId("chg"), at: new Date().toISOString(), planId: p.id, entity: "batch", operation: "create",
-        networkCode: p.networkCode, status: done.length ? "partial" : "failed", members: done.map((d) => d.id),
-        report: [...done.map((d) => String(d.report ?? "")), `[${i}] NOT APPLIED: ${e instanceof Error ? e.message : String(e)}`, ...ids.slice(i + 1).map((_, j) => `[${i + 1 + j}] not applied (the batch stopped)`)].join("\n\n"),
+        networkCode: p.networkCode, status: members.length ? "partial" : "failed", members,
+        report: [...done.map((d) => String(d.report ?? "")), `[${i}] ${stopped ? "STOPPED HERE" : "NOT APPLIED"}: ${e instanceof Error ? e.message : String(e)}`, ...ids.slice(i + 1).map((_, j) => `[${i + 1 + j}] not applied (the batch stopped)`)].join("\n\n"),
         verification: { matched: false, mismatches: [], unexpected: [] },
       };
       append(change);

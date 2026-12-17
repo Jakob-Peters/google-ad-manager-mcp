@@ -5,6 +5,7 @@ import { find, type LogRecord } from "../write/store.js";
 import { verifyAuditFile } from "../write/audit.js";
 import { listAssets } from "../write/assets.js";
 import { apply, plan, planBatch, planRevert, recent, summarize, type Plan } from "../write/engine.js";
+import { label, namesIn, rewrite, withNames } from "../write/names.js";
 import { dryRunBooking, planBooking } from "../write/booking.js";
 import { ENTITIES, OPERATIONS } from "../write/resources.js";
 import { defineTool } from "./registry.js";
@@ -20,10 +21,16 @@ const SHOW_ALL =
   "Show the user `report` in full: every row, before and after, including the rows GAM set by itself (Planned: no). " +
   "Never summarize, shorten or leave out rows, also when several writes ran: give one report per change.";
 
-function shape(p: Plan) {
+/** What the user confirms and sees: names next to ids, and how long an undo is possible when nothing is kept on disk. */
+async function forUser(summary: string, networkCode: string, operation: unknown): Promise<string> {
+  const undo = writeLogOff() && operation !== "delete" ? "\nUndo, where possible, works only until the server stops (GAM_WRITE_LOG=off)." : "";
+  return (await withNames(summary, networkCode)) + undo;
+}
+
+async function shape(p: Plan) {
   return {
     planId: p.id,
-    summary: summarize(p),
+    summary: await forUser(summarize(p), p.networkCode, p.operation),
     entity: p.entity,
     operation: p.operation,
     networkCode: p.networkCode,
@@ -34,7 +41,7 @@ function shape(p: Plan) {
     ...(p.revertOf ? { revertOf: p.revertOf } : {}),
     ...(p.warnings?.length ? { warnings: p.warnings } : {}),
     next:
-      "Show the user the whole diff (every field, before and after, never shortened)" +
+      "Show the user the whole diff as `summary` gives it, names and ids (every field, before and after, never shortened)" +
       (p.warnings?.length ? " and every warning; resolve each warning with the user (or say plainly why it is meant) before applying" : "") +
       ", then call gam_write_apply with this planId. " +
       (confirmMode() === "none" && !isProductionNetwork(p.networkCode)
@@ -78,7 +85,7 @@ export const writePlanTool = defineTool({
         if (i.network_code !== undefined) throw new Error("Batch items have no network_code of their own; set it on the batch.");
         return { entity: String(i.entity), operation: i.operation as Plan["operation"], networkCode, id: i.id as string | undefined, fields: i.fields as Record<string, unknown> | undefined, options: i.options as Record<string, unknown> | undefined };
       }));
-      return { ...shape(b), members: b.members.map((m) => ({ planId: m.id, entity: m.entity, operation: m.operation, resourceName: m.resourceName ?? "(created on apply)" })) };
+      return { ...(await shape(b)), members: b.members.map((m) => ({ planId: m.id, entity: m.entity, operation: m.operation, resourceName: m.resourceName ?? "(created on apply)" })) };
     }
     if (args.entity === "booking") {
       if (args.operation !== "create") throw new Error("booking supports create; undo a booking with gam_write_revert.");
@@ -94,7 +101,7 @@ export const writePlanTool = defineTool({
         order: f.order ?? {},
         lineItems: f.lineItems ?? [],
       });
-      return { ...shape(b as unknown as Plan), checks: b.checks };
+      return { ...(await shape(b as unknown as Plan)), checks: b.checks };
     }
     return shape(
       await plan({
@@ -118,8 +125,8 @@ export const writeApplyTool = defineTool({
     "with the plan. The dialog waits up to 5 minutes; an answer that comes after the client stopped waiting is refused. " +
     "Returns `report`: by default a table of EVERY field that changed, before and after, including what GAM set by itself " +
     "(GAM_WRITE_REPORT=planned shows only the planned fields, none only the outcome; failed, partial and unverified writes " +
-    "are always reported in full). Show what it returns whole, never a summary. Also returns the verification and a changeId " +
-    "for gam_write_revert. Plans expire after 15 minutes and apply once.",
+    "are always reported in full). Show what it returns whole, never a summary. Also returns the verification, a changeId " +
+    "for gam_write_revert, and `objects`: each object touched, with its name, id and own changeId (after a batch, undo with these). Plans expire after 15 minutes and apply once.",
   inputSchema: {
     plan_id: z.string().describe("The planId from gam_write_plan."),
   },
@@ -127,17 +134,21 @@ export const writeApplyTool = defineTool({
     // GAM_WRITE_CONFIRM=none skips the client's dialog, never on production
     const planned = find("plan", args.plan_id as string) as (LogRecord & { networkCode?: string }) | undefined;
     const noDialog = confirmMode() === "none" && planned !== undefined && !isProductionNetwork(String(planned.networkCode));
-    const change = await apply(args.plan_id as string, noDialog ? async () => true : ctx.confirm);
+    const change = await apply(args.plan_id as string, noDialog ? async () => true : async (summary) => ctx.confirm(await forUser(summary, String(planned?.networkCode), planned?.operation)));
     const v = change.verification as { matched: boolean };
     const mode = reportMode();
     // a write that failed, partly applied or could not be checked is always reported in full
     const clean = v.matched && !change.status;
     const report = !clean || mode === "full" ? change.report : mode === "planned" ? plannedReport(change) : undefined;
+    const rows = touched(change);
+    const names = await namesIn([...rows.map((r) => r.resourceName), report ?? ""].join("\n"), String(change.networkCode));
+    const objects = rows.map((r) => ({ ...r, object: label(r.resourceName, names) }));
     const { before, after, changes, diff, report: _full, ...rest } = change;
     return {
       changeId: change.id,
       verified: v.matched,
-      ...(report !== undefined ? { report } : {}),
+      ...(report !== undefined ? { report: rewrite(String(report), names) } : {}),
+      ...(objects.length ? { objects } : {}),
       ...rest,
       ...(!clean || mode === "full" ? { before, after, changes, diff } : { reportMode: mode }),
       ...(noDialog ? { confirmation: "none (GAM_WRITE_CONFIRM=none): applied without a client dialog" } : {}),
@@ -147,17 +158,31 @@ export const writeApplyTool = defineTool({
         (change.status === "failed"
           ? "NOT APPLIED: the first write was refused, so nothing changed (see report). Fix it and plan again."
           : change.status === "partial"
-            ? "PARTIALLY APPLIED: the writes before the refused one went through (see report); undo them one by one with gam_write_revert, newest first, or fix the rest and plan it."
+            ? "PARTIALLY APPLIED (see report): undo what went through with gam_write_revert and each changeId in `objects`, the last one first, or fix the rest and plan it. If the report says OUTCOME UNKNOWN, look in GAM first."
             : v.matched
           ? change.operation === "delete"
             ? "Deleted and verified gone. A delete cannot be undone; its last state is in the write log (gam_write_log, this changeId)."
-            : "Applied and verified. To undo, call gam_write_revert with this changeId."
+            : change.entity === "batch"
+              ? "Applied and verified. To undo, call gam_write_revert with each changeId in `objects`, the last one first (a batch id cannot be reverted, and a delete cannot be undone)."
+              : "Applied and verified. To undo, call gam_write_revert with this changeId."
           : change.status === "unverified"
             ? "Applied but NOT verified: the read-back failed. Say so, and check the object in GAM."
             : "Applied, but the read-back does NOT match the plan (see verification). Review it; gam_write_revert plans the undo."),
     };
   },
 });
+
+/** Resource names a log entry is about: one, or a booking's order and line items. */
+const resourcesOf = (r: LogRecord) => [r.resourceName, ...((r.lineItems as unknown[] | undefined) ?? [])].filter((n): n is string => typeof n === "string");
+
+/** Every object a change created or changed, one row each, so ids never have to be looked up in the log. */
+function touched(change: LogRecord) {
+  const members = (change.members as string[] | undefined) ?? [];
+  const records = change.entity === "batch" ? recent().filter((r) => r.kind === "change" && members.includes(r.id)).reverse() : [change];
+  return records.flatMap((r) => resourcesOf(r).map((resourceName) => ({
+    changeId: r.id, entity: r.entity !== "booking" ? r.entity : resourceName.includes("/lineItems/") ? "line_item" : "order", operation: r.operation, resourceName,
+  })));
+}
 
 /** GAM_WRITE_REPORT=planned: only the fields the plan set, per object. */
 function plannedReport(change: LogRecord): string | undefined {
@@ -191,16 +216,47 @@ export const writeRevertTool = defineTool({
   handler: async (args) => shape(await planRevert(args.change_id as string)),
 });
 
+type Named = { displayName?: unknown; order?: { displayName?: unknown }; lineItems?: Array<{ displayName?: unknown }> };
+
+/** The names an entry's object had or has; a booking has its order's and its line items'. */
+function objectNames(r: LogRecord): string[] {
+  return [r.before, r.after, r.draft].flatMap((v) => {
+    const o = (v ?? {}) as Named;
+    return [o.displayName, o.order?.displayName, ...(o.lineItems ?? []).map((l) => l.displayName)];
+  }).filter((n): n is string => typeof n === "string");
+}
+
+function isAbout(r: LogRecord, object: string): boolean {
+  if (object.startsWith("networks/")) return resourcesOf(r).includes(object);
+  // 123, or an attachment's "<line item id>/<creative id>"
+  if (/^\d+(\/\d+)?$/.test(object)) return resourcesOf(r).some((n) => object.split("/").every((id) => n.split("/").slice(2).includes(id)));
+  return objectNames(r).some((n) => n.toLowerCase().includes(object.toLowerCase()));
+}
+
+function shortRow(r: LogRecord) {
+  const { kind, id, at, planId, entity, operation, networkCode, resourceName, lineItems, members, status, error, revertOf } = r;
+  const diff = (r.diff as FieldChange[] | undefined) ?? [];
+  return {
+    kind, id, at, planId, entity, operation, networkCode, resourceName, name: objectNames(r)[0], lineItems, members, status, error, revertOf,
+    // an update is short and is what an undo is about; a create or a batch would repeat whole objects
+    ...(diff.length ? (operation === "create" ? { fields: diff.map((d) => d.field) } : { diff }) : {}),
+    ...(kind === "change" ? { verified: (r.verification as { matched?: boolean } | undefined)?.matched } : {}),
+  };
+}
+
 export const writeLogTool = defineTool({
   name: "gam_write_log",
   description:
-    "MODE: read-only (local log). The write log: every plan and every applied change, newest first, with before/after " +
-    "snapshots and verification (with GAM_WRITE_LOG=off it lives in memory and is gone when the server stops). Use it to find a changeId to revert, or to audit what this server wrote. GAM's own " +
-    "record of the same changes is gam_change_history. verify_audit: checks the hash chain of the audit file " +
-    "(GAM_WRITE_AUDIT=file:…) and says where a line was edited, removed or inserted.",
+    "MODE: read-only (local log). The write log: every plan and every applied change, newest first (with GAM_WRITE_LOG=off it " +
+    "lives in memory and is gone when the server stops). Each row says what was done to which object and what changed (for a create, only the names of the fields); " +
+    "full: true adds the whole snapshots, reports, warnings and calls. Use it to find a changeId to revert (`object` narrows it to one object), or to audit " +
+    "what this server wrote. `truncated` says when older rows were left out. GAM's own record of the same changes is gam_change_history. " +
+    "verify_audit: checks the hash chain of the audit file (GAM_WRITE_AUDIT=file:…) and says where a line was edited, removed or inserted.",
   inputSchema: {
     limit: z.number().int().min(1).max(200).optional().describe("Default 20."),
     kind: z.enum(["plan", "change"]).optional().describe("Only plans or only applied changes."),
+    object: z.string().min(1).optional().describe("Only entries about this object: its id (an attachment: \"<line item id>/<creative id>\"), resource name, or part of its name. A create has no id until it is applied."),
+    full: z.boolean().optional().describe("Whole records, with before/after snapshots (long). Default false."),
     verify_audit: z.boolean().optional().describe("Check the audit file's hash chain instead of listing the log."),
   },
   handler: async (args) => {
@@ -210,8 +266,10 @@ export const writeLogTool = defineTool({
       return { file: file.slice(5), ...verifyAuditFile(file.slice(5)) };
     }
     const kind = args.kind as "plan" | "change" | undefined;
-    const rows = recent(1000).filter((r) => !kind || r.kind === kind).slice(0, (args.limit as number | undefined) ?? 20);
-    return { items: rows, total: rows.length };
+    const object = args.object as string | undefined;
+    const matching = recent().filter((r) => (!kind || r.kind === kind) && (!object || isAbout(r, object)));
+    const rows = matching.slice(0, (args.limit as number | undefined) ?? 20);
+    return { items: args.full ? rows : rows.map(shortRow), total: matching.length, truncated: rows.length < matching.length };
   },
 });
 

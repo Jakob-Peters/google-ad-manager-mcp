@@ -2,19 +2,21 @@
 
 What was run for each release, and what was not. Details per release follow below.
 
-| | 1.0.0 | 1.1.0 | 1.2.0 | 1.2.1 |
-|---|---|---|---|---|
-| Unit tests (`npm test`) | 459 passed | 469 passed | 479 passed | 490 passed |
-| Every read tool against a live network (`npm run sweep`) | no record | no record | 90 calls, 54 of 55 tools, no unexpected failure; the ad review center was denied by the account's role, the feedback tool is skipped on purpose | 90 calls, 54 of 55 tools, no unexpected failure; same two exceptions |
-| Live REST canary (`GAM_INTEGRATION=1 npm run test:integration`) | no record | no record | passed, after the release | passed |
-| Writes on a test network | 685 applied and read back | 6 settings combinations, 64 checks | 131 real insertion orders booked; one more booked, read back and undone through the connector | not run again: plans and a declined dialog only |
-| Over MCP (stdio client) | no record | 30 checks | writes on and off, production refused, declined dialog sends nothing | writes on and off; production refused as network, batch, booking and through a field; unknown parameter refused; declined dialog creates nothing |
-| Claude Code's own connector | no record | dialog on and off | changed tools, booking and undo | not run |
-| Remote HTTP sign-in | no record | no record | missing, malformed, wrongly signed, expired, wrong audience and wrong issuer tokens refused; no write tools exposed | unit tests: no, malformed, wrongly signed and expired tokens, wrong audience and wrong issuer refused |
-| Security review and `npm audit` | no record | no record | review: no findings; audit: `zod` (high) and `vitest` (dev only) open, both need a major upgrade | review: one high finding, there since 1.0.0, fixed; audit: none open |
-| Skills on realistic questions | 172 stress test runs, 16 eval runs | no record | run by 4 agents; `gam-write-change` checked against the code only, the pricing review covered part of the auctions | 17 read-only eval cases, one run each: 60 of 91 criteria passed |
+| | 1.0.0 | 1.1.0 | 1.2.0 | 1.2.1 | 1.3.0 |
+|---|---|---|---|---|---|
+| Unit tests (`npm test`) | 459 passed | 469 passed | 479 passed | 490 passed | 502 passed |
+| Every read tool against a live network (`npm run sweep`) | no record | no record | 90 calls, 54 of 55 tools, no unexpected failure; the ad review center was denied by the account's role, the feedback tool is skipped on purpose | 90 calls, 54 of 55 tools, no unexpected failure; same two exceptions | 90 calls, 54 of 55 tools, no unexpected failure; same two exceptions |
+| Live REST canary (`GAM_INTEGRATION=1 npm run test:integration`) | no record | no record | passed, after the release | passed | passed |
+| Writes on a test network | 685 applied and read back | 6 settings combinations, 64 checks | 131 real insertion orders booked; one more booked, read back and undone through the connector | plans and a declined dialog before the release; after it, one booking applied, read back and undone, and the writes of 4 eval runs | through the connector: one booking, a batch of two changes, one change undone, the booking undone; all verified, nothing left |
+| Over MCP (stdio client) | no record | 30 checks | writes on and off, production refused, declined dialog sends nothing | writes on and off; production refused as network, batch, booking and through a field; unknown parameter refused; declined dialog creates nothing | writes on and off; production refused as network, batch, booking and through a field; unknown parameter refused; declined dialog creates nothing |
+| Claude Code's own connector | no record | dialog on and off | changed tools, booking and undo | after the release: reads on both networks, production writes refused, booking and undo | booking, batch and undo; names and ids seen in the dialog; a dialog nobody answered sent nothing; production refused |
+| Remote HTTP sign-in | no record | no record | missing, malformed, wrongly signed, expired, wrong audience and wrong issuer tokens refused; no write tools exposed | unit tests: no, malformed, wrongly signed and expired tokens, wrong audience and wrong issuer refused | unit tests only, as in 1.2.1 |
+| Security review and `npm audit` | no record | no record | review: no findings; audit: `zod` (high) and `vitest` (dev only) open, both need a major upgrade | review: one high finding, there since 1.0.0, fixed; audit: none open | review of the code changes: no findings; audit: none open |
+| Skills on realistic questions | 172 stress test runs, 16 eval runs | no record | run by 4 agents; `gam-write-change` checked against the code only, the pricing review covered part of the auctions | 17 read-only eval cases, one run each: 60 of 91 criteria passed; after the release, the 4 write cases: 22 of 24 | the 8 changed skills run by 3 agents, read and plan only; no eval cases |
 
-**Not covered in 1.2.1:** no write was applied, so booking, reading back and undoing were not repeated on this version. The 4 write eval cases were not run. The skill evals ran before the security fix, which changes write plans and the request path check only.
+**Not covered in 1.3.0:** the eval cases were not run on this version, and the changed `undo-label` criteria have not been tried. The agents knew which change was being tested, so their runs are not blind. The last wording fixes they led to were not run again. Names that arrive too late and a batch that stops half-way are covered by unit tests only.
+
+**Not covered in 1.2.1:** at release, no write had been applied on this version; that was done after the release. The read-only skill evals ran before the security fix, which changes write plans and the request path check only.
 
 **Not covered in 1.2.0:** the skills were not run again after their last wording fixes, the eval cases in `skills/*/evals` were not run as a suite, and the write suites marked "not verified" in [write-tools.md](write-tools.md) remain so. Live checks ran on one production and one test network, so other setups are less tested.
 
@@ -92,3 +94,9 @@ The booking skill booked 131 real insertion orders on a test network without see
 - **Same answers after the clean-up.** 126 read calls and all 60 tool definitions were compared with the version before the clean-up, on recorded Google responses. All are identical.
 - **The security fix.** The review planned a creative attachment on the test network that named a production line item, and the request went to production. The same plan is now refused before any request is sent.
 - **The skill evals.** An automatic judge passed 60 of 91 criteria; 2 of 17 cases passed in full. It saw only part of each run, so the 31 failures were read by hand. Roughly half were met after all, for example a pacing check reported as missing that ran 14 times. 8 were real misses: a report without the profile's inventory filter (twice), deals left out of a floor review, pricing rules listed without the inventory they cover, a quick audit without its depth line or the split into requests, fill and price, a device not looked up, and Price priority called header bidding without asking. The rest could not be settled. One run per case, so these are signs, not rates. The skills were not changed for them.
+
+## 1.3.0: names next to ids
+
+- **The dialog.** A booking, a batch and two undos were confirmed in Claude Code with names and ids in the dialog. Automated reviews of the new code found that a slow GAM could hold the dialog back for up to about 30 seconds, that a `$` in a name was shown wrongly and that a `|` shifted the report table. All three are fixed, and the dialog now waits at most 5 seconds for names.
+- **Batches.** The reviews also found that a batch whose first write got no answer was reported as "nothing changed". It is now logged as partial, with a note to look in GAM first.
+- **The skills.** All 28 reports the agents ran carried the profile's inventory filter, which two of the 1.2.1 evals had missed. Adding a country kept the existing one, and no write plan was refused. The unclear or contradictory lines they found were corrected.

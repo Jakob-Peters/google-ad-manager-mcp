@@ -6,7 +6,7 @@
 
 **An open-source MCP server that gives Claude (or any MCP client) access to a Google Ad Manager network: reads, and opt-in writes you confirm.**
 
-[![Version](https://img.shields.io/badge/version-1.2.1-4f8cff?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.3.0-4f8cff?style=flat-square)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-34c38f?style=flat-square)](LICENSE)
 [![Mode](https://img.shields.io/badge/mode-read%20%2B%20opt--in%20write-0b1220?style=flat-square)](#safety)
 [![Tools](https://img.shields.io/badge/tools-55%20read%20%2B%205%20write-4f8cff?style=flat-square)](#tools)
@@ -15,7 +15,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white)](tsconfig.json)
 
 [**Quick start**](#quick-start) ·
-[**What's new**](#whats-new-in-v121) ·
+[**What's new**](#whats-new-in-v130) ·
 [**Skills**](#skills) ·
 [**Tools**](#tools) ·
 [**Why REST + SOAP**](#why-rest-and-soap) ·
@@ -33,54 +33,13 @@ https://github.com/user-attachments/assets/f40376e3-e728-44a3-88ce-36e22bf7286e
 
 Reports, forecasts, pacing, delivery diagnosis, inventory, targeting, creatives, deals and change history, in plain language. **55 read-only tools**: none of them creates, changes or deletes anything in your network. **5 write tools**, off unless you switch them on, make changes the safe way: you see and confirm every one.
 
+## What's new in v1.3.0
+
+**Names next to ids.** Write plans, the confirmation dialog and the change report say `"Acme" (ID: 123)` instead of a bare resource name. After a write you get every object it touched with its id, the write log is short and can be filtered by object, and the write skills have fewer gaps. See the [changelog](CHANGELOG.md).
+
 ## What's new in v1.2.1
 
 **Security fix: update if you use the write tools.** Since 1.0.0, a creative attachment planned on one network could name a line item of another, production included, and the request went there. Plans and the client now refuse that. Also fixed: a booking GAM did not answer is no longer logged as failed. See the [changelog](CHANGELOG.md).
-
-## What's new in v1.2.0
-
-Tested on a live network and against real insertion orders. Reports can be sorted and are read in full, line items show every delivery setting and their sizes, sponsorships can be forecast by share of voice, places are looked up live worldwide, and a misspelled parameter is refused instead of ignored. The booking skill handles split budgets, house sizes and video. **Some output fields moved or were renamed**: see the [changelog](CHANGELOG.md).
-
-## What's new in v1.1.0
-
-Write tools you can tune: confirm each write in a dialog or in the chat (`GAM_WRITE_CONFIRM`), choose how much the report shows (`GAM_WRITE_REPORT`), keep the write log on disk or in memory (`GAM_WRITE_LOG`); `gam-setup` asks about them. It also fixes a safety bug in 1.0.x: a confirmation answered after the client had stopped waiting could still apply the write. See the [changelog](CHANGELOG.md).
-
-## What's new in v1.0.0
-
-<table>
-<tr>
-<td width="50%" valign="top">
-
-**Write tools, off by default**<br>
-Book campaigns, change line items, upload creatives, manage inventory, key-values, floors and more through the full REST API. Every write is plan → you confirm → apply → read back, shows every field that changed, and can be undone. Writes go to a test network unless you switch production on. See [docs/write-tools.md](docs/write-tools.md).
-
-</td>
-<td width="50%" valign="top">
-
-**Checks before you confirm**<br>
-Plans refuse what GAM would refuse at apply (wrong image size, bad click-through, unknown fields, impossible prices) and warn about what is legal but unlikely: a forecast short of the goal, a free guaranteed line item, a likely duplicate creative. Batches and booking dry runs keep it to one confirmation.
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-**Booking skills**<br>
-`gam-booking`, `gam-campaign-changes` and `gam-write-change` turn an IO into a booking the safe way: read the IO for contradictions, ask before guessing, book as a draft, report every change, approve only when asked.
-
-</td>
-<td valign="top">
-
-**Tested on real IOs**<br>
-172 agent runs on real and deliberately broken insertion orders, 685 writes on a test network, graded against 1,267 checks. What was run and what it found: [docs/testing.md](docs/testing.md). Known limitations are in the [changelog](CHANGELOG.md).
-
-</td>
-</tr>
-</table>
-
-Earlier: v0.3.0 added Agent Skills, a network profile (`gam-setup`) and shared analysis rules; see the [changelog](CHANGELOG.md).
-
-Earlier releases: see the [changelog](CHANGELOG.md).
 
 ## Quick start
 
@@ -181,22 +140,23 @@ With neither set, the endpoint refuses every request.
 ```mermaid
 flowchart LR
     C["Claude / any MCP client"] -->|MCP| S["google-ad-manager-mcp<br/>55 read tools + 5 opt-in write tools"]
-    S -->|"most reads, all writes"| R["GAM REST API<br/>rev 20261210"]
+    S -->|"most reads, all writes"| R["GAM REST API<br/>rev 20261215"]
     S -->|"only the gaps"| P["GAM SOAP API<br/>v202608"]
     R --> G[("Your GAM network")]
     P --> G
 ```
 
-Google's [Ad Manager REST API](https://developers.google.com/ad-manager/api/reference/rest) (`admanager.googleapis.com/v1`) is generally available since December 2026, but does not cover everything yet. As of discovery revision 20261210 it handles forecasting, creatives, proposals, users and yield groups, but a few things are still SOAP-only:
+Google's [Ad Manager REST API](https://developers.google.com/ad-manager/api/reference/rest) (`admanager.googleapis.com/v1`) is generally available since December 2026, but does not cover everything yet. As of discovery revision 20261215 it handles forecasting, creatives, proposals, users and yield groups, but a few things are still SOAP-only:
 
-- PQL, which also powers `gam_change_history`
+- PQL
 - ads.txt diagnostics
-- team memberships
 - forecasts and traffic data that target device categories: REST accepts the targeting but ignores it and returns run-of-network numbers
+
+Change history and team memberships are in REST too; this server still reads them over SOAP and moves them next.
 
 So this server is a hybrid. REST is used wherever it covers the job, pinned to a discovery revision, and SOAP (`v202608`) fills the gaps.
 
-Google has [deprecated SOAP](https://developers.google.com/ad-manager/api/soap/deprecation): API clients new to it are blocked from 1 February 2027, and it shuts down on 1 March 2028. Until the items above move to REST, a setup that cannot use SOAP has everything except those.
+Google has [deprecated SOAP](https://developers.google.com/ad-manager/api/soap/deprecation): API clients new to it are blocked from 1 February 2027, and it shuts down on 1 March 2028. Until the items above move to REST, a setup that cannot use SOAP has everything except those, change history and team memberships.
 
 > [!IMPORTANT]
 > **The goal is REST-only.** As Google moves each remaining service to REST, the matching tool moves over and its SOAP code is deleted. A canary test (`GAM_INTEGRATION=1 npm run test:integration`) starts failing the day REST honours device categories, which is the signal to drop that fallback too.
@@ -328,7 +288,7 @@ Tool names describe the job; descriptions carry the GAM UI's wording ("Key-value
 | `gam_write_plan` | Plans a change, a booking (order + line items) or a batch: sends nothing, returns the full diff, warnings and checks |
 | `gam_write_apply` | Applies a plan after the user confirms it (in the client's dialog, or in the chat with `GAM_WRITE_CONFIRM=none`), reads the result back and reports the changed fields (`GAM_WRITE_REPORT`) |
 | `gam_write_revert` | Plans the undo of an applied change from the logged snapshot |
-| `gam_write_log` | The local write log (plans and changes, before/after) and the audit trail check |
+| `gam_write_log` | The local write log, per object if you like (plans and changes; whole snapshots with `full`), and the audit trail check |
 | `gam_write_assets` | The creative files plans may use: real type and pixel size of each |
 
 How the write flow works, the switches and the production sandbox: [docs/write-tools.md](docs/write-tools.md).

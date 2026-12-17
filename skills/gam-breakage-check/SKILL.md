@@ -11,7 +11,7 @@ The job is to tell a broken setup apart from a normal bad day. A tag failure cos
 
 1. **Profile.** Load `./gam-profile.md`, else `~/.claude/gam-profile.md`, else a "GAM profile" block in the conversation or project instructions; ignore it if its `network_code` differs from `gam_network_info`. No profile: use the defaults in the detector table, say so in one line, and suggest the `gam-setup` skill.
 2. **Report settings from the profile**, reused in every call so days stay comparable:
-   - Inventory in scope: `where INVENTORY_TYPE_NAME IN [...]` (web display = `Desktop web`, `Mobile web`; app = `Mobile app`; video = `In-stream video`).
+   - Inventory in scope, in **every** report, follow-ups too, also where a step below shows its own `where`: `where INVENTORY_TYPE_NAME IN [...]` (web display = `Desktop web`, `Mobile web`; app = `Mobile app`; video = `In-stream video`).
    - Exclusions: `where AD_UNIT_ID_ALL_LEVEL NOT_IN [ad_unit_ids]`.
    - Site grouping: the profile's `site_mapping`; with no profile, level-1 ad units (`AD_UNIT_ID_LEVEL_1`, `AD_UNIT_NAME_LEVEL_1`), because GAM's `SITE` dimension is often unattributed for most traffic.
    - Non-paid campaigns (`non_paid`): take their revenue out before comparing revenue or eCPM; their impressions are real, so keep those. Reports A, B and C cannot show it, so run A's dimensions plus `LINE_ITEM_TYPE_NAME` once more with `CONTAINS` the marker, and subtract it per site and from the matching line item types. Before you call a price drop on a single unit, check it for that unit too. All of it sits in "Ad server" in report B. Marker in two name fields: a second report with `NOT_CONTAINS` on the first field and `CONTAINS` on the other, so nothing counts twice.

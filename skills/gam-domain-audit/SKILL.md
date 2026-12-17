@@ -7,9 +7,9 @@ description: Audit one site or domain in Google Ad Manager end to end - inventor
 
 ## Before you start
 
-1. **Profile.** Load `./gam-profile.md`, else `~/.claude/gam-profile.md`, else a "GAM profile" block in the conversation or project instructions. If its `network_code` differs from `gam_network_info`, ignore it and say so. Apply its scope (skip planes and demand marked out of scope), targets (as cut-offs), exclusions (as `where ... NOT_IN`), `non_paid` and the rules in its Notes (non-paid revenue is on paper only: leave it out of rankings, eCPM and revenue. `AD_REQUESTS` does not combine with name filters: fetch the non-paid revenue in its own report with `CONTAINS` and subtract it), revenue lens, week start, comparison, audience and language. No profile: judge against the network's own history and peers, say so in one line, and suggest the `gam-setup` skill.
+1. **Profile.** Load `./gam-profile.md`, else `~/.claude/gam-profile.md`, else a "GAM profile" block in the conversation or project instructions. If its `network_code` differs from `gam_network_info`, ignore it and say so. Apply its scope (skip planes and demand marked out of scope), targets (as cut-offs), exclusions (as `where ... NOT_IN`), `non_paid` and the rules in its Notes (non-paid revenue is on paper only: leave it out of rankings, eCPM and revenue. `AD_REQUESTS` does not combine with name filters: get the paid revenue in its own report, with `NOT_CONTAINS` on every name field that carries the marker), revenue lens, week start, comparison, audience and language. No profile: judge against the network's own history and peers, say so in one line, and suggest the `gam-setup` skill.
 **Profile to report settings** (reuse in every report call so windows and peers stay comparable):
-- Inventory in scope: `where INVENTORY_TYPE_NAME IN [...]` (web display = `Desktop web`, `Mobile web`; app = `Mobile app`; video = `In-stream video`).
+- Inventory in scope, in **every** report, follow-ups too, also where a step below shows its own `where` (only `preset: ad_speed` cannot take it): `where INVENTORY_TYPE_NAME IN [...]` (web display = `Desktop web`, `Mobile web`; app = `Mobile app`; video = `In-stream video`).
 - Exclusions: `where AD_UNIT_ID_ALL_LEVEL NOT_IN [ad_unit_ids]`.
 - Site grouping: the profile's `site_mapping`; without one, level-1 ad units (`AD_UNIT_ID_LEVEL_1`, `AD_UNIT_NAME_LEVEL_1`). GAM's `SITE` dimension is often unattributed for direct and header-bidding traffic, so it undercounts.
 - Every report needs at least one dimension; use `sort` for every ranking (`totals` cover the whole report whatever `max_rows` is).
@@ -19,7 +19,7 @@ description: Audit one site or domain in Google Ad Manager end to end - inventor
 | Depth | When | Covers | Output |
 |---|---|---|---|
 | Probe | one symptom ("is X's fill down?") | the one module that answers it | answer + up to 3 findings, in chat |
-| Triage | "is X broken?" | steps 1, 2, 6, and the KPI report of step 3 | verdict + top 3, no backlog |
+| Triage | "is X broken?", "quick look at X" | steps 1, 2, 6, and the KPI report of step 3 | verdict + top 3, no backlog |
 | Standard (default) | "audit X" | steps 1-7 | up to 8 findings + backlog |
 | Full | "deep dive", "everything" | steps 1-7 at unit level, all planes | all findings + backlog + measurement plan |
 

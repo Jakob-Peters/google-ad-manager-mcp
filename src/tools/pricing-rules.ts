@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { idFromResourceName, restGet } from "../gam/rest/client.js";
-import { and, cond, contains, or } from "../gam/rest/filter.js";
+import { idFromResourceName } from "../gam/rest/client.js";
+import { listNamed } from "../gam/rest/names.js";
+import { and, cond, contains } from "../gam/rest/filter.js";
 import { capped, moneyFromRest, type Money } from "../gam/shape.js";
 import { summarizeTargeting } from "./diagnose.js";
 import { defineRestListTool } from "./rest-list.js";
@@ -183,25 +184,10 @@ function readableTargeting(targeting: Record<string, unknown>, full: boolean): R
   };
 }
 
-type Named = { name?: string; adTagName?: string; displayName?: string };
-
-/** id → name for a set of ids, 50 to a request. A failed lookup leaves ids, it never fails the tool. */
+/** id → name for a set of ids; an id that cannot be looked up is left out. */
 async function namesOf(networkCode: string, collection: string, wanted: Set<string>): Promise<Map<string, string>> {
-  const all = [...wanted];
-  const chunks = Array.from({ length: Math.ceil(all.length / 50) }, (_, i) => all.filter((_, j) => Math.floor(j / 50) === i));
-  const pages = await Promise.all(
-    chunks.map((chunk) =>
-      restGet(`networks/${networkCode}/${collection}`, networkCode, {
-        filter: or(...chunk.map((id) => cond("name", "=", `networks/${networkCode}/${collection}/${id}`))),
-        pageSize: 50,
-      }).catch(() => ({})),
-    ),
-  );
-  return new Map(
-    pages
-      .flatMap((p) => (p as Record<string, Named[]>)[collection] ?? [])
-      .map((n) => [idFromResourceName(n.name)!, n.adTagName || n.displayName || idFromResourceName(n.name)!]),
-  );
+  const found = await listNamed(networkCode, collection, [...wanted].map((id) => `networks/${networkCode}/${collection}/${id}`));
+  return new Map(found.map((n) => [idFromResourceName(n.name)!, n.adTagName || n.displayName || idFromResourceName(n.name)!]));
 }
 
 async function nameTargeting(rows: Array<Record<string, unknown>>, networkCode: string): Promise<void> {

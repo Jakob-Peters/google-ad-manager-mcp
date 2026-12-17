@@ -9,7 +9,7 @@ description: Review the ad unit setup of a site, app or branch of the Google Ad 
 
 1. **Profile.** Load `./gam-profile.md`, else `~/.claude/gam-profile.md`, else a "GAM profile" block in the conversation or project instructions. If its `network_code` differs from `gam_network_info`, ignore it and say so. Apply its scope, `non_paid` and the rules in its Notes (non-paid revenue is on paper only: leave it out of rankings and eCPM. `AD_REQUESTS` does not combine with name filters: fetch the non-paid revenue in its own report with `CONTAINS` and subtract it), `fill_floor`, `min_volume`, exclusions and `site_mapping`. No profile: compare each unit to its class median on this network, say so in one line, and suggest the `gam-setup` skill.
 **Profile to report settings** (reuse in every report call so windows and peers stay comparable):
-- Inventory in scope: `where INVENTORY_TYPE_NAME IN [...]` (web display = `Desktop web`, `Mobile web`; app = `Mobile app`; video = `In-stream video`).
+- Inventory in scope, in **every** report, follow-ups too, also where a step below shows its own `where`: `where INVENTORY_TYPE_NAME IN [...]` (web display = `Desktop web`, `Mobile web`; app = `Mobile app`; video = `In-stream video`).
 - Exclusions: `where AD_UNIT_ID_ALL_LEVEL NOT_IN [ad_unit_ids]`.
 - Site grouping: the profile's `site_mapping`; without one, level-1 ad units (`AD_UNIT_ID_LEVEL_1`, `AD_UNIT_NAME_LEVEL_1`). GAM's `SITE` dimension is often unattributed for direct and header-bidding traffic, so it undercounts.
 - Every report needs at least one dimension; use `sort` for every ranking (`totals` cover the whole report whatever `max_rows` is).

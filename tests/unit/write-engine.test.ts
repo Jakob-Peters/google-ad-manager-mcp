@@ -277,7 +277,7 @@ describe("confirmation goes to the user, through the client", () => {
     const r = (await client.callTool({ name: "gam_write_apply", arguments: { plan_id: p.id } })) as { isError?: boolean; content: Array<{ text: string }> };
     expect(r.isError).toBe(true);
     expect(r.content[0]!.text).toMatch(/cannot ask you to confirm/);
-    expect(calls()).toEqual(["GET networks/2222/orders/50"]);
+    expect(calls().filter((c) => !c.includes("?filter=name"))).toEqual(["GET networks/2222/orders/50"]);
   });
 
   it("shows the user the diff in the dialog", async () => {
@@ -738,6 +738,16 @@ describe("gaps from the IO stress runs", async () => {
     expect(String(c.report)).toMatch(/\[0\] NOT APPLIED.*\[1\] not applied \(the batch stopped\)/s);
   });
 
+  it("a batch whose first write got no answer is not called 'nothing changed'", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(ok(ORDER));
+    const b = await planBatch([{ entity: "order", operation: "update", networkCode: "2222", id: "50", fields: { notes: "a" } }]);
+    vi.mocked(fetch).mockResolvedValueOnce(ok(ORDER)).mockResolvedValueOnce(new Response("{}", { status: 503 }));
+    const c = await apply(b.id, yes);
+    expect(c.status).toBe("partial");
+    expect(c.members).toHaveLength(1);
+    expect(String(c.report)).toMatch(/\[0\] STOPPED HERE: OUTCOME UNKNOWN/);
+  });
+
   it("dry-runs a booking without an advertiser: problems, availability, nothing stored", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(ok({})).mockResolvedValue(ok({ availabilityForecastResult: { availableUnits: "900" } }));
     const d = await dryRunBooking({ networkCode: "2222", order: { displayName: "Later", trafficker: "networks/2222/users/1" }, lineItems: [{
@@ -852,6 +862,55 @@ describe("configurable writes: confirmation, report, log", () => {
     expect(n.json.verified).toBe(true);
   });
 
+  it("a batch answers with every object it touched and how to undo it; the log is short, filtered and honest about cuts", async () => {
+    process.env.GAM_WRITE_CONFIRM = "none";
+    process.env.GAM_WRITE_REPORT = "none";
+    const label = (id: number, displayName: string) => ({ name: `networks/2222/labels/${id}`, displayName, types: ["COMPETITIVE_EXCLUSION"], active: true });
+    const made = [label(1, "Garden"), label(2, "Cars")];
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      const u = decodeURIComponent(String(url));
+      if ((init as RequestInit | undefined)?.method === "POST") {
+        const body = String((init as RequestInit).body);
+        return ok(made.find((m) => body.includes(m.displayName)));
+      }
+      const one = made.find((m) => u.endsWith(m.name));
+      return ok(one ?? { labels: made });
+    });
+    const { planBatch } = await import("../../src/write/engine.js");
+    const create = (displayName: string) => ({ entity: "label", operation: "create" as const, networkCode: "2222", fields: { displayName, types: ["COMPETITIVE_EXCLUSION"] } });
+    const r = await call((await planBatch([create("Garden"), create("Cars")])).id);
+    expect(r.json.objects.map((o: { object: string }) => o.object)).toEqual(['"Garden" (ID: 1)', '"Cars" (ID: 2)']);
+    expect(r.json.objects[0].changeId).toBe(r.json.members[0]);
+    expect(r.json.next).toMatch(/each changeId in `objects`, the last one first/);
+
+    const { writeLogTool } = await import("../../src/tools/write.js");
+    const log = async (args: Record<string, unknown>) => (await writeLogTool.handler(args as never, {} as never)) as { items: Array<Record<string, unknown>>; total: number; truncated: boolean };
+    const garden = await log({ kind: "change", object: "garden" });
+    expect(garden).toMatchObject({ total: 1, truncated: false, items: [{ name: "Garden", operation: "create", verified: true }] });
+    expect(garden.items[0]).not.toHaveProperty("after");
+    expect((await log({ kind: "change", object: "2" })).items[0]!.name).toBe("Cars");
+    expect((await log({ kind: "change", object: "networks/2222/labels/2" })).total).toBe(1);
+    expect((await log({ kind: "change", object: "2222" })).total).toBe(0); // the network code is not an object
+    expect((await log({ kind: "change", object: "garden", full: true })).items[0]).toHaveProperty("after");
+    expect(await log({ limit: 1 })).toMatchObject({ truncated: true });
+  });
+
+  it("says before the confirmation that undo ends with the server when the log is off", async () => {
+    const { writePlanTool } = await import("../../src/tools/write.js");
+    const summary = async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(ok(ORDER));
+      return ((await writePlanTool.handler({ entity: "order", operation: "update", id: "50", network_code: "2222", fields: { notes: "x" } } as never, {} as never)) as { summary: string }).summary;
+    };
+    expect(await summary()).not.toMatch(/until the server stops/);
+    const file = process.env.GAM_WRITE_LOG!;
+    process.env.GAM_WRITE_LOG = "off";
+    try {
+      expect(await summary()).toMatch(/Undo, where possible, works only until the server stops/);
+    } finally {
+      process.env.GAM_WRITE_LOG = file;
+    }
+  });
+
   it("GAM_WRITE_LOG=off keeps plans in memory and writes no file", async () => {
     const file = process.env.GAM_WRITE_LOG!;
     process.env.GAM_WRITE_LOG = "off";
@@ -900,12 +959,13 @@ describe("a confirmation that outlives the client's wait", () => {
       return { action: "accept" as const, content: { confirm: true } };
     });
     await Promise.all([createGamMcpServer().connect(a), client.connect(b)]);
-    const before = vi.mocked(fetch).mock.calls.length;
+    const sent = () => calls().filter((c) => !c.includes("?filter=name")).length; // the dialog looks names up
+    const before = sent();
     const abort = new AbortController();
     setTimeout(() => abort.abort(), 100);
     await expect(client.callTool({ name: "gam_write_apply", arguments: { plan_id: p.id } }, undefined, { signal: abort.signal })).rejects.toThrow();
     await new Promise((r) => setTimeout(r, 500));
-    expect(vi.mocked(fetch).mock.calls.length).toBe(before); // nothing read or sent after the cancel
+    expect(sent()).toBe(before); // nothing read or sent after the cancel
   });
 });
 
